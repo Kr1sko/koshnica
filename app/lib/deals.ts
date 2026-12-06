@@ -1,3 +1,4 @@
+import { promoTruth, stockUp, type PromoTruth, type Stats } from './history';
 import { matches, tokens, type IndexedItem } from './search';
 import type { Size } from './units';
 import {
@@ -22,13 +23,16 @@ export type Offer = {
   unit?: string;
   note?: string;
   ai?: boolean;
+  /** Истинска ли е отстъпката спрямо цените за последните 3 месеца (ако имаме история). */
+  truth?: PromoTruth | null;
 };
 
 export type Deal = {
   item: BasketItem;
   product: IndexedItem;
   offer: Offer;
-  saving: number; // за месечното количество
+  saving: number; // за месечното количество, спрямо обичайно платената цена
+  stock: boolean; // трайна стока на най-ниската си цена от 3 месеца — купи за 2–3 месеца
 };
 
 export type StoreDeals = { chain: ChainId; deals: Deal[]; saving: number };
@@ -131,6 +135,7 @@ export function computeDeals(
   brochures: BrochureOffer[],
   settings: Settings,
   productsByItem?: Map<string, IndexedItem[]>,
+  stats?: Stats,
 ): AllDeals {
   const cards = new Set(settings?.cards ?? []);
   const enabled = enabledChains(settings);
@@ -140,6 +145,7 @@ export function computeDeals(
   const best: Record<Week, Map<string, Offer>> = { now: new Map(), next: new Map() };
   const put = (w: Week, o: Offer) => {
     const key = refKey(o);
+    if (stats && o.truth === undefined) o.truth = promoTruth(o.price, o.discount, stats[key]);
     const prev = best[w].get(key);
     if (!prev || o.price < prev.price) best[w].set(key, o);
   };
@@ -160,8 +166,11 @@ export function computeDeals(
       for (const product of productsByItem!.get(item.id) ?? []) {
         const offer = best[w].get(refKey(product));
         if (!offer) continue;
-        const saving = offer.regular != null ? Math.max(0, offer.regular - offer.price) * Math.max(1, item.qty) : 0;
-        deals.push({ item, product, offer, saving });
+        // Спестяването е спрямо това, което се плаща обикновено, а не спрямо надутата „стара“ цена.
+        const ref = offer.truth ? offer.truth.usual : offer.regular;
+        const saving = ref != null ? Math.max(0, ref - offer.price) * Math.max(1, item.qty) : 0;
+        const stock = stockUp(offer.price, product.grp, stats?.[refKey(product)]);
+        deals.push({ item, product, offer, saving, stock });
       }
       deals.sort((a, b) => a.offer.price - b.offer.price);
       if (deals.length) byItem.set(item.id, deals);

@@ -3,12 +3,18 @@ import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from
 
 import { AccountCard } from '@/components/AccountCard';
 import { Button, C, Card, ChainBadge, Icon, ICONS } from '@/components/ui';
-import { ALL_CHAINS, CARDS, CHAIN_NOTE } from '@/lib/chains';
+import { ALL_CHAINS, CARDS, CHAIN_NOTE, chainLabel } from '@/lib/chains';
+import { eur } from '@/lib/deals';
+import { disableNotifications, enableNotifications, notificationsSupported } from '@/lib/notify';
 import { normalize } from '@/lib/search';
 import { useApp } from '@/lib/store';
 
 export default function SettingsScreen() {
-  const { data, settings, updateSettings, refresh, loading } = useApp();
+  const { data, settings, updateSettings, refresh, loading, cardAdvice, basket } = useApp();
+  // Смята се, само когато потребителят поиска (прекалкулира кошницата за всяка карта).
+  const [adviceOn, setAdviceOn] = useState(false);
+  const [notifyMsg, setNotifyMsg] = useState<string | null>(null);
+  const advice = useMemo(() => (adviceOn ? cardAdvice() : []), [adviceOn, cardAdvice]);
   const [cityQuery, setCityQuery] = useState('');
   const [pickCity, setPickCity] = useState(false);
   const cities = useMemo(() => data?.cities ?? [], [data]);
@@ -126,6 +132,86 @@ export default function SettingsScreen() {
             />
           </View>
         ))}
+      </Card>
+
+      <Text style={styles.section}>Известия</Text>
+      <Card>
+        {notificationsSupported ? (
+          <View style={styles.chainRow}>
+            <View style={{ flex: 1, gap: 3 }}>
+              <Text style={styles.cardName}>Всеки четвъртък в 18:00</Text>
+              <Text style={styles.muted}>
+                {notifyMsg ?? 'Кое от кошницата е в промоция (само истинските) и в кой магазин е най-евтина цялата кошница.'}
+              </Text>
+            </View>
+            <Switch
+              value={settings.notify !== false}
+              onValueChange={async (v) => {
+                updateSettings({ notify: v });
+                if (!v) {
+                  await disableNotifications();
+                  setNotifyMsg(null);
+                } else if (!(await enableNotifications(true))) {
+                  setNotifyMsg('Известията са забранени в настройките на телефона — разреши ги за Инфлаченко.');
+                }
+              }}
+              trackColor={{ true: C.accent, false: C.line }}
+            />
+          </View>
+        ) : (
+          <Text style={styles.muted}>
+            В браузъра няма известия. На Android ги дава приложението (APK файлът).
+          </Text>
+        )}
+      </Card>
+
+      <Text style={styles.section}>Коя карта ми се изплаща?</Text>
+      <Card>
+        {!adviceOn ? (
+          <>
+            <Text style={styles.muted}>
+              Сметка за твоята кошница с цените тази седмица: колко спестява всяка карта на месец.
+            </Text>
+            <View style={{ marginTop: 8 }}>
+              <Button
+                title={basket.length ? 'Сметни' : 'Първо добави продукти в кошницата'}
+                onPress={() => setAdviceOn(true)}
+                disabled={!basket.length || !data}
+              />
+            </View>
+          </>
+        ) : advice.length === 0 ? (
+          <Text style={styles.muted}>Няма карти за веригите в твоя град.</Text>
+        ) : (
+          advice.map((a) => {
+            const card = CARDS.find((c) => c.id === a.card)!;
+            const text =
+              a.chain === 'metro'
+                ? a.withCard != null
+                  ? `С нея кошницата в Metro е ${eur(a.withCard)}${a.bestOther ? ` (най-евтиният друг магазин: ${chainLabel(a.bestOther.chain)} ${eur(a.bestOther.full)})` : ''}.`
+                  : 'Продуктите от кошницата ги няма в Metro.'
+                : a.saving >= 0.01
+                  ? `${a.has ? 'Спестява ти' : 'Би ти спестила'} ${eur(a.saving)} на месец в ${chainLabel(a.chain)} (${a.items} ${a.items === 1 ? 'продукт' : 'продукта'} с цена с карта тази седмица).`
+                  : `Тази седмица няма цени с карта за продуктите от кошницата.`;
+            return (
+              <View key={a.card} style={styles.chainRow}>
+                <View style={{ flex: 1, gap: 3 }}>
+                  <Text style={styles.cardName}>
+                    {card.label}
+                    {a.has ? ' ✓' : ''}
+                  </Text>
+                  <Text style={styles.muted}>{text}</Text>
+                </View>
+              </View>
+            );
+          })
+        )}
+        {adviceOn ? (
+          <Text style={[styles.muted, { marginTop: 6 }]}>
+            Картите на Kaufland, Lidl и Billa се регистрират безплатно в приложенията им. Сметката е само за една седмица —
+            промоциите с карта се сменят.
+          </Text>
+        ) : null}
       </Card>
 
       <Text style={styles.section}>Данни</Text>

@@ -1,11 +1,13 @@
 import { useFonts } from 'expo-font';
-import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import * as Notifications from 'expo-notifications';
+import { DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import 'react-native-reanimated';
 
 import { Login } from '@/components/Login';
 import { C } from '@/components/ui';
+import { notificationsSupported } from '@/lib/notify'; // дефинира и фоновата задача
 import { AppProvider, useApp } from '@/lib/store';
 
 /** С акаунти: без вход не се стига до кошницата. Без акаунти (не са настроени) — направо. */
@@ -44,6 +46,16 @@ export default function RootLayout() {
   useEffect(() => {
     if (loaded) SplashScreen.hideAsync();
   }, [loaded]);
+
+  // Докосване на известието — към промоциите.
+  useEffect(() => {
+    if (!notificationsSupported) return;
+    const sub = Notifications.addNotificationResponseReceivedListener((r) => {
+      const url = r.notification.request.content.data?.url;
+      if (typeof url === 'string') router.push(url as never);
+    });
+    return () => sub.remove();
+  }, []);
 
   if (!loaded) return null;
 

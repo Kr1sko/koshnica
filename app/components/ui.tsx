@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View, type ColorValue, type ViewStyle } from 'react-native';
 
 import { CHAIN_STYLE } from '@/lib/chains';
+import type { PromoTruth } from '@/lib/history';
 
 export const C = {
   bg: '#F2F5F4',
@@ -114,7 +115,34 @@ export function Empty({ title, text }: { title: string; text?: string }) {
   );
 }
 
+const money = (v: number) => `€${v.toFixed(2)}`;
+
+/** Истинска ли е промоцията (спрямо цените за 3 месеца) и дали да се заредиш. */
+export function TruthNote({ truth, stock }: { truth?: PromoTruth | null; stock?: boolean }) {
+  if (!truth) return null;
+  return (
+    <View style={{ gap: 1 }}>
+      {truth.verdict === 'fake' ? (
+        <Text style={[styles.truth, { color: C.danger }]}>
+          ⚠ Не е истинска промоция — обикновено струва {money(truth.usual)}
+        </Text>
+      ) : truth.verdict === 'weak' ? (
+        <Text style={[styles.truth, { color: '#B26A00' }]}>
+          Реално −{truth.real}% (обикновено {money(truth.usual)})
+        </Text>
+      ) : (
+        <Text style={[styles.truth, { color: C.accent }]}>
+          ✓ Истинска: −{truth.real}% спрямо обичайните {money(truth.usual)}
+          {truth.lowest ? ' · най-ниска от 3 месеца' : ''}
+        </Text>
+      )}
+      {stock ? <Text style={[styles.truth, { color: C.accentDark }]}>📦 Зареди се за 2–3 месеца</Text> : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  truth: { fontSize: 12, fontWeight: '600' },
   imgEmpty: { backgroundColor: '#F2F4F3', alignItems: 'center', justifyContent: 'center' },
   badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, alignSelf: 'flex-start' },
   badgeSmall: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: 4 },

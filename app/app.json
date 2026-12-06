@@ -43,6 +43,14 @@
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
+      ],
+      "expo-background-task",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/android-icon-monochrome.png",
+          "color": "#0E7C66"
+        }
       ]
     ],
     "experiments": {

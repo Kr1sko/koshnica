@@ -5,9 +5,10 @@ import { C, Card, ChainBadge, DiscountPill, Empty, Icon, ICONS, ProductImage } f
 import { cardLabel, chainLabel } from '@/lib/chains';
 import { eur } from '@/lib/deals';
 import { groupEmoji, GROUPS, type GroupId } from '@/lib/groups';
+import { stockUp } from '@/lib/history';
 import { useApp } from '@/lib/store';
 import { sizeLabel, unitLabel } from '@/lib/units';
-import type { BasketItem } from '@/lib/types';
+import { refKey, type BasketItem } from '@/lib/types';
 
 function Action({ title, icon, onPress }: { title: string; icon: { ios: string; android: string }; onPress: () => void }) {
   return (
@@ -152,6 +153,11 @@ export default function BasketScreen() {
                     ) : (
                       <Text style={styles.meta}>{next ? '' : 'не го намирам в магазините в града'}</Text>
                     )}
+                    {now?.promo?.truth?.verdict === 'fake' ? (
+                      <Text style={styles.fake}>⚠ промоцията не е истинска — обикновено е толкова</Text>
+                    ) : now?.promo && stockUp(now.price, now.product.grp, data?.stats[refKey(now.product)]) ? (
+                      <Text style={styles.stock}>📦 най-ниска цена от 3 месеца — зареди се</Text>
+                    ) : null}
                     {next && (!now || next.cost < now.cost - 0.005) ? (
                       <Text style={styles.next}>
                         от понеделник {eur(next.cost)}
@@ -162,7 +168,9 @@ export default function BasketScreen() {
                   {now ? (
                     <View style={styles.priceCol}>
                       <Text style={[styles.price, now.promo && { color: C.promo }]}>{eur(now.cost)}</Text>
-                      {now.promo ? <DiscountPill pct={now.promo.discount} /> : null}
+                      {now.promo && now.promo.truth?.verdict !== 'fake' ? (
+                        <DiscountPill pct={now.promo.truth ? now.promo.truth.real : now.promo.discount} />
+                      ) : null}
                     </View>
                   ) : null}
                 </Card>
@@ -176,6 +184,8 @@ export default function BasketScreen() {
 }
 
 const styles = StyleSheet.create({
+  fake: { color: C.danger, fontSize: 12, fontWeight: '600' },
+  stock: { color: C.accentDark, fontSize: 12, fontWeight: '700' },
   screen: { flex: 1, backgroundColor: C.bg },
   hero: {
     backgroundColor: C.accent, paddingHorizontal: 20, paddingTop: 6, paddingBottom: 18,

@@ -2,11 +2,12 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
-import { Button, C, ChainBadge, Icon, ICONS, ProductImage } from '@/components/ui';
+import { Button, C, ChainBadge, Icon, ICONS, ProductImage, TruthNote } from '@/components/ui';
 import { chainLabel } from '@/lib/chains';
 import { compareBasket, type PricePoint } from '@/lib/compare';
 import { eur, productsForItem, typicalSize } from '@/lib/deals';
 import { groupEmoji, GROUPS } from '@/lib/groups';
+import { stockUp } from '@/lib/history';
 import { matches, search, tokens, type IndexedItem } from '@/lib/search';
 import { newId, useApp } from '@/lib/store';
 import { refKey, type BasketItem, type ProductRef } from '@/lib/types';
@@ -222,6 +223,12 @@ export default function ItemScreen() {
                       {pt.promo ? ` · промоция −${pt.promo.discount}%${pt.promo.card ? ' с карта' : ''}` : ''}
                       {pt.approx ? ' · грамажът не е посочен, сметнат като търсения' : ''}
                     </Text>
+                    {pt.promo ? (
+                      <TruthNote
+                        truth={pt.promo.truth}
+                        stock={stockUp(pt.price, pt.product.grp, data?.stats[refKey(pt.product)])}
+                      />
+                    ) : null}
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
                     <Text style={[styles.whereCost, pt.promo && { color: C.promo }]}>{eur(pt.cost)}</Text>

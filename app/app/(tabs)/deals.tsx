@@ -1,8 +1,8 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { C, Card, ChainBadge, Empty, ProductImage } from '@/components/ui';
+import { C, Card, ChainBadge, Empty, ProductImage, TruthNote } from '@/components/ui';
 import { groupEmoji } from '@/lib/groups';
 import { cardLabel, CHAIN_NOTE } from '@/lib/chains';
 import { bestTotal, eur, weekRanges, type Deal, type Week } from '@/lib/deals';
@@ -37,11 +37,12 @@ function DealRow({ d, showChain, showItem }: { d: Deal; showChain?: boolean; sho
         </View>
         {o.card ? <Text style={styles.card}>с {cardLabel(o.card)}</Text> : null}
         {o.note ? <Text style={styles.meta}>{o.note}</Text> : null}
+        <TruthNote truth={o.truth} stock={d.stock} />
       </View>
       <View style={{ alignItems: 'flex-end' }}>
         <Text style={styles.newPrice}>{eur(o.price)}</Text>
         {o.regular != null ? <Text style={styles.oldPrice}>{eur(o.regular)}</Text> : null}
-        <Text style={styles.pct}>−{o.discount}%</Text>
+        <Text style={[styles.pct, o.truth?.verdict === 'fake' && styles.pctFake]}>−{o.discount}%</Text>
       </View>
     </View>
   );
@@ -54,6 +55,10 @@ export default function DealsScreen() {
   const ranges = weekRanges();
   const wd = deals[week];
   const city = data?.cities.find((c) => c.code === settings.city);
+  const hasHistory = useMemo(() => Boolean(data && Object.keys(data.stats).length), [data]);
+  // Продукт, на който и най-добрата оферта е фалшива промоция.
+  const fakeCount = [...wd.byItem.values()].filter((ds) => ds.every((d) => d.offer.truth?.verdict === 'fake')).length;
+  const stockItems = basket.filter((b) => wd.byItem.get(b.id)?.some((d) => d.stock)).map((b) => b.title);
 
   return (
     <ScrollView
@@ -98,8 +103,20 @@ export default function DealsScreen() {
               {wd.byItem.size} от {basket.length} продукта в кошницата са в промоция
             </Text>
             <Text style={styles.sumText}>
-              Ако купиш всеки на най-добрата цена, спестяваш до {eur(bestTotal(wd.byItem))} за месечното количество.
+              Ако купиш всеки на най-добрата цена, спестяваш до {eur(bestTotal(wd.byItem))} за месечното количество
+              {hasHistory ? ' (спрямо цените, които се плащат обикновено).' : '.'}
             </Text>
+            {fakeCount ? (
+              <Text style={styles.sumText}>
+                ⚠ {fakeCount} {fakeCount === 1 ? 'промоция не е истинска' : 'промоции не са истински'}: цената е като
+                обичайната през последните 3 месеца.
+              </Text>
+            ) : null}
+            {stockItems.length ? (
+              <Text style={styles.sumText}>
+                📦 Зареди се сега: {stockItems.join(', ')} — най-ниската цена от 3 месеца.
+              </Text>
+            ) : null}
           </Card>
 
           <View style={styles.toggle}>
@@ -179,5 +196,6 @@ const styles = StyleSheet.create({
   newPrice: { color: C.promo, fontWeight: '800', fontSize: 16 },
   oldPrice: { color: C.muted, textDecorationLine: 'line-through', fontSize: 12 },
   pct: { color: C.promo, fontSize: 12, fontWeight: '700' },
+  pctFake: { color: C.muted, textDecorationLine: 'line-through' },
   footnote: { color: C.muted, fontSize: 12, paddingHorizontal: 16, paddingTop: 4, lineHeight: 17 },
 });

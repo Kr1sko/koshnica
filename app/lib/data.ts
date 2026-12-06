@@ -4,6 +4,7 @@ import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
 import type { Brochures, CatalogItem, City, CityPrice, Meta, Promo } from './types';
+import type { Stats } from './history';
 
 /**
  * Откъде се взимат данните:
@@ -34,6 +35,7 @@ const K = {
   brochures: 'data:brochures',
   inbox: 'data:inbox',
   images: 'data:images',
+  stats: 'data:stats',
 };
 
 const EMPTY_BROCHURES: Brochures = { generated: '', chains: {}, offers: [] };
@@ -89,6 +91,7 @@ export type DataBundle = {
   brochures: Brochures;
   inbox: InboxItem[]; // продукти, прочетени от снимки (виж inbox.json)
   images: Record<string, string>; // снимка по refKey (images.json, от брошурите)
+  stats: Stats; // средни цени за 3 месеца по refKey (stats.json)
   offline: boolean; // true, ако са от кеша, защото мрежата не отговори
 };
 
@@ -116,7 +119,8 @@ export async function loadData(city: string): Promise<DataBundle> {
     return {
       meta: cm, cities: cc.value, catalog: cat.value, prices, promos: promosOf(prices),
       brochures: br, inbox: (await readCache<InboxItem[]>(K.inbox)) ?? [],
-      images: (await readCache<Record<string, string>>(K.images)) ?? {}, offline: true,
+      images: (await readCache<Record<string, string>>(K.images)) ?? {},
+      stats: (await readCache<Cached<Stats>>(K.stats))?.value ?? {}, offline: true,
     };
   }
 
@@ -134,7 +138,7 @@ export async function loadData(city: string): Promise<DataBundle> {
     }
   };
 
-  const [cities, catalog, cityPrices, online, shops, brochures, inbox, images] = await Promise.all([
+  const [cities, catalog, cityPrices, online, shops, brochures, inbox, images, stats] = await Promise.all([
     cached<City[]>(K.cities, 'cities.json'),
     cached<CatalogItem[]>(K.catalog, 'catalog.json'),
     cached<CityPrice[]>(K.prices(city), `prices/${city}.json`, []),
@@ -144,10 +148,12 @@ export async function loadData(city: string): Promise<DataBundle> {
     loadBrochures(),
     loadInbox(),
     fetchOrCache<Record<string, string>>(K.images, 'images.json', {}),
+    // Историята на цените: дали промоцията е истинска и кога да се заредиш (още я няма — празно).
+    cached<Stats>(K.stats, 'stats.json', {}),
   ]);
   await writeCache(K.meta, meta);
   const prices = [...shops, ...cityPrices, ...online];
-  return { meta, cities, catalog, prices, promos: promosOf(prices), brochures, inbox, images, offline: false };
+  return { meta, cities, catalog, prices, promos: promosOf(prices), brochures, inbox, images, stats, offline: false };
 }
 
 /** Винаги от сървъра (сменя се често), а без връзка — последното запазено. */

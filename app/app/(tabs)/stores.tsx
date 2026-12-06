@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { C, Card, ChainBadge, Empty, ProductImage } from '@/components/ui';
 import { groupEmoji } from '@/lib/groups';
 import { CHAIN_NOTE, chainLabel } from '@/lib/chains';
+import { twoStorePlan, type TwoStorePlan } from '@/lib/advice';
 import type { BasketCompare, StoreTotal } from '@/lib/compare';
 import { eur, weekRanges, type Week } from '@/lib/deals';
 import { useApp } from '@/lib/store';
@@ -85,6 +86,61 @@ function StoreCard({ s, cheapest, open, onToggle, count, regular }: {
   );
 }
 
+/** Пазаруване в 2 магазина: кое откъде и колко се спестява спрямо един. */
+function PlanCard({ plan }: { plan: TwoStorePlan }) {
+  const [open, setOpen] = useState(false);
+  const [A, B] = plan.chains;
+  return (
+    <Card>
+      <Pressable onPress={() => setOpen(!open)}>
+        <Text style={styles.planTitle}>
+          🛒 План за 2 магазина: {chainLabel(A)} + {chainLabel(B)} — {eur(plan.total)}
+        </Text>
+        <Text style={styles.sumText}>
+          {plan.worth
+            ? `С ${eur(plan.saving)} по-малко, отколкото само в ${chainLabel(plan.single.chain)} (${eur(plan.single.full)}).`
+            : `Само ${eur(Math.max(0, plan.saving))} по-малко от ${chainLabel(plan.single.chain)} — не си струва втори магазин.`}
+          {plan.rest.length ? ` ${plan.rest.length} продукта ги няма в нито един от двата.` : ''}
+        </Text>
+        <Text style={styles.more}>{open ? 'Скрий' : 'Кое откъде да купя ›'}</Text>
+      </Pressable>
+      {open
+        ? ([A, B] as const).map((c) => (
+            <View key={c} style={{ marginTop: 8, gap: 2 }}>
+              <View style={styles.head}>
+                <ChainBadge chain={c} small />
+                <Text style={styles.meta}>
+                  {plan.byChain[c].length} продукта · {eur(plan.byChain[c].reduce((s, l) => s + l.point.cost, 0))}
+                </Text>
+              </View>
+              {plan.byChain[c].map(({ item, point }) => (
+                <View key={item.id} style={styles.planLine}>
+                  <Text style={[styles.prod, { flex: 1 }]} numberOfLines={1}>
+                    {item.title}
+                  </Text>
+                  <Text style={[styles.meta, point.promo && { color: C.promo }]}>{eur(point.cost)}</Text>
+                </View>
+              ))}
+            </View>
+          ))
+        : null}
+      {open && plan.rest.length ? (
+        <View style={{ marginTop: 8, gap: 2 }}>
+          <Text style={styles.meta}>Другаде:</Text>
+          {plan.rest.map(({ item, point }) => (
+            <View key={item.id} style={styles.planLine}>
+              <Text style={[styles.prod, { flex: 1 }]} numberOfLines={1}>
+                {item.title} · {chainLabel(point.product.c)}
+              </Text>
+              <Text style={styles.meta}>{eur(point.cost)}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
 type View_ = Week | 'regular';
 type Mode = 'store' | 'item';
 
@@ -149,6 +205,7 @@ export default function StoresScreen() {
   const city = data?.cities.find((c) => c.code === settings.city);
   const stores = cmp.stores;
   const cheapest = stores[0]?.chain;
+  const plan = useMemo(() => twoStorePlan(cmp), [cmp]);
 
   return (
     <ScrollView
@@ -208,6 +265,8 @@ export default function StoresScreen() {
             </Card>
           ) : null}
 
+          {mode === 'store' && plan ? <PlanCard plan={plan} /> : null}
+
           {mode === 'store' && stores.map((s) => (
             <StoreCard
               key={s.chain}
@@ -238,6 +297,8 @@ const styles = StyleSheet.create({
   headerText: { color: C.muted, fontSize: 13 },
   sumTitle: { fontSize: 16, fontWeight: '800', color: C.accent },
   sumText: { marginTop: 4, color: C.text },
+  planTitle: { fontSize: 15, fontWeight: '800', color: C.text },
+  planLine: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, paddingVertical: 2 },
   toggle: {
     flexDirection: 'row', marginHorizontal: 16, marginBottom: 12, backgroundColor: C.line, borderRadius: 10, padding: 3,
   },

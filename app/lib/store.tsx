@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState as RNAppState } from 'react-native';
 
+import { cardAdvice as adviseCards, type CardAdvice } from './advice';
 import { ALL_CHAINS } from './chains';
 import {
   cloud, createInvite, deleteItem, ensureOwnList, humanError, joinList, loadItems, loadLists, loadProfile,
@@ -11,6 +12,7 @@ import { loadData, type DataBundle, type InboxItem } from './data';
 import { compareBasket, type BasketCompare } from './compare';
 import { computeDeals, enabledChains, productsForItem, typicalSize, type AllDeals, type Week } from './deals';
 import { groupFromText, type GroupId } from './groups';
+import { dealsMessage, enableNotifications, notificationsSupported, scheduleWeekly } from './notify';
 import { indexCatalog, type IndexedItem } from './search';
 import { refKey, type BasketItem, type Settings } from './types';
 
@@ -62,6 +64,8 @@ type AppState = {
   /** Обичайната цена на всеки продукт в града (ключ refKey). */
   regular: Map<string, number>;
   itemGroup: (item: BasketItem) => GroupId;
+  /** Коя карта за лоялност колко спестява (смята се при поискване — тежко е). */
+  cardAdvice: () => CardAdvice[];
   refresh: () => Promise<void>;
   saveItem: (item: BasketItem) => void;
   addItems: (items: BasketItem[]) => void;
@@ -343,7 +347,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [basket, byKey, index],
   );
   const deals = useMemo(
-    () => computeDeals(basket, index, byKey, data?.promos ?? [], data?.brochures.offers ?? [], settings, productsByItem),
+    () =>
+      computeDeals(
+        basket, index, byKey, data?.promos ?? [], data?.brochures.offers ?? [], settings, productsByItem, data?.stats,
+      ),
     [basket, index, byKey, data, settings, productsByItem],
   );
   const regular = useMemo(() => new Map((data?.prices ?? []).map((x) => [refKey(x), x.p])), [data]);
@@ -367,6 +374,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       regular: compareBasket(compareItems, productsByItem, regular, new Map(), chainsHere),
     };
   }, [compareItems, productsByItem, regular, deals, chainsHere]);
+  // Известието за четвъртък: разрешение веднъж и пренасрочване с новите цени при всяка промяна.
+  const notifyOn = notificationsSupported && settings.notify !== false;
+  const [notifyOk, setNotifyOk] = useState(false);
+  useEffect(() => {
+    if (!ready || !notifyOn) return;
+    enableNotifications(true).then(setNotifyOk).catch(() => setNotifyOk(false));
+  }, [ready, notifyOn]);
+  useEffect(() => {
+    if (!notifyOk || !notifyOn || !data) return;
+    const t = setTimeout(() => {
+      scheduleWeekly(dealsMessage(basket, deals, compare.now)).catch(() => {});
+    }, 3000);
+    return () => clearTimeout(t);
+  }, [notifyOk, notifyOn, data, basket, deals, compare]);
+
+  const cardAdvice = useCallback(
+    () =>
+      data
+        ? adviseCards({ data, basket, compareItems, index, byKey, productsByItem, regular, chainsHere, settings })
+        : [],
+    [data, basket, compareItems, index, byKey, productsByItem, regular, chainsHere, settings],
+  );
   const itemGroup = useCallback(
     (item: BasketItem): GroupId => {
       if (item.group) return item.group as GroupId;
@@ -473,7 +502,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const value: AppState = {
-    ready, loading, error, data, index, byKey, basket, settings, deals, compare, chainsHere, regular, itemGroup,
+    ready, loading, error, data, index, byKey, basket, settings, deals, compare, chainsHere, regular, itemGroup, cardAdvice,
     refresh, saveItem, addItems, removeItem, updateSettings, inbox, markInboxSeen,
     account, sync, signOut, inviteCode, joinWithCode, removeFromList, listLabel,
   };

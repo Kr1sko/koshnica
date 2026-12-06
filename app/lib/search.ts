@@ -116,14 +116,15 @@ export function indexCatalog(
   return out;
 }
 
+// Началото на дума; по средата — само за дълги думи („олио“ не бива да хваща „фолио“).
 export function tokenMatches(item: IndexedItem, t: string): boolean {
-  if (t.length >= 4 ? item.norm.includes(t) : item.words.some((w) => w.startsWith(t))) return true;
+  if (t.length >= 6 ? item.norm.includes(t) : item.words.some((w) => w.startsWith(t))) return true;
   const p = phonetic(t);
-  return p.length >= 4 ? item.ph.includes(p) : item.phWords.some((w) => w.startsWith(p));
+  return p.length >= 6 ? item.ph.includes(p) : item.phWords.some((w) => w.startsWith(p));
 }
 
 /**
- * Всяка дума от заявката трябва да е начало на дума от името (или част от нея, ако е 4+ букви),
+ * Всяка дума от заявката трябва да е начало на дума от името (или част от нея, ако е 6+ букви),
  * буквално или фонетично (кирилица/латиница).
  */
 export function matches(item: IndexedItem, qTokens: string[]): boolean {
