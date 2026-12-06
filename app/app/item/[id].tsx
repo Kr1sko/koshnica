@@ -5,12 +5,12 @@ import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextI
 import { Button, C, ChainBadge, Icon, ICONS, ProductImage } from '@/components/ui';
 import { chainLabel } from '@/lib/chains';
 import { compareBasket, type PricePoint } from '@/lib/compare';
-import { eur, productsForItem } from '@/lib/deals';
+import { eur, productsForItem, typicalSize } from '@/lib/deals';
 import { groupEmoji, GROUPS } from '@/lib/groups';
 import { matches, search, tokens, type IndexedItem } from '@/lib/search';
 import { newId, useApp } from '@/lib/store';
 import { refKey, type BasketItem, type ProductRef } from '@/lib/types';
-import { parseSize, sizeFits, sizeLabel, stripSize, unitLabel, unitPrice } from '@/lib/units';
+import { parseSize, sizeFits, sizeLabel, stripSize, unitLabel, unitPrice, type Size } from '@/lib/units';
 
 export default function ItemScreen() {
   const { id, q, ean, img, pick, unknown } = useLocalSearchParams<{
@@ -29,8 +29,11 @@ export default function ItemScreen() {
     const s = parseSize(q);
     return s && !s.loose ? sizeLabel(s) : '';
   });
+  // Пипнал ли е потребителят разфасовката. Ако не — взимаме я от името или от най-честата в магазините.
+  const [sizeTouched, setSizeTouched] = useState(Boolean(existing?.size));
+  const [queryTouched, setQueryTouched] = useState(Boolean(existing));
   const [flex, setFlex] = useState(existing?.flex !== false);
-  const size = useMemo(() => {
+  const typed = useMemo(() => {
     const s = parseSize(sizeText);
     return s && !s.loose ? s : undefined;
   }, [sizeText]);
@@ -46,13 +49,27 @@ export default function ItemScreen() {
     }
     return new Map(refs.map((r) => [refKey(r), r]));
   });
-  const [autoTrack, setAutoTrack] = useState(Boolean(existing?.keywords));
+  // По подразбиране: всички продукти с тези думи във всички магазини. Конкретни продукти — по избор.
+  const [autoTrack, setAutoTrack] = useState(existing ? Boolean(existing.keywords) : !pick);
   const [keywords, setKeywords] = useState(existing?.keywords ?? '');
+  const [picking, setPicking] = useState(Boolean(pick) || (existing ? !existing.keywords : false));
+  const kwText = keywords || stripSize(title);
+
+  // Без грамаж: най-честата разфасовка сред намерените (сравнение на кг/л, с подобните).
+  const typical = useMemo<Size | undefined>(() => {
+    if (sizeTouched || typed) return undefined;
+    const base: BasketItem = {
+      id: 'typ', title, qty: 1, products: [...selected.values()], keywords: autoTrack ? kwText : '',
+      group: group || undefined, createdAt: 0,
+    };
+    return typicalSize(productsForItem(base, byKey, index).filter((p) => chainsHere.has(p.c)));
+  }, [sizeTouched, typed, title, selected, autoTrack, kwText, group, byKey, index, chainsHere]);
+  const size = typed ?? typical;
 
   const promoByKey = deals.best.now;
   const draft: BasketItem = {
     id: existing?.id ?? 'draft', title, qty, products: [...selected.values()],
-    keywords: autoTrack ? keywords || query : '', group: group || undefined, size, flex, createdAt: 0,
+    keywords: autoTrack ? kwText : '', group: group || undefined, size, flex, createdAt: 0,
   };
   const autoGroup = itemGroup({ ...draft, group: undefined });
 
@@ -61,13 +78,12 @@ export default function ItemScreen() {
     if (!draft.products.length && !draft.keywords.trim()) return [] as PricePoint[];
     const products = new Map([[draft.id, productsForItem(draft, byKey, index)]]);
     const cmp = compareBasket([draft], products, regular, deals.best.now, chainsHere);
-    return [...(cmp.items.get(draft.id)?.byChain.values() ?? [])].sort((a, b) => a.cost - b.cost);
+    return [...(cmp.items.get(draft.id)?.byChain.values() ?? [])].sort((a, b) => Number(a.approx) - Number(b.approx) || a.cost - b.cost);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft.products.length, selected, draft.keywords, size?.q, size?.u, flex, qty, byKey, index, regular, deals, chainsHere]);
 
   const results = useMemo(() => search(index, query, settings.chains), [index, query, settings.chains]);
   const selectedItems = [...selected.keys()].map((k) => byKey.get(k)).filter(Boolean) as IndexedItem[];
-  const kwText = keywords || query;
   const kwCount = useMemo(() => {
     const kw = tokens(kwText);
     return autoTrack && kw.length ? index.filter((p) => settings.chains.includes(p.c) && matches(p, kw)).length : 0;
@@ -81,7 +97,18 @@ export default function ItemScreen() {
       else next.set(k, { c: p.c, k: p.k });
       return next;
     });
+    // Отметнеш ли конкретен продукт — гледам само отметнатите (превключвателят по-долу връща „всички“).
+    if (autoTrack && !selected.has(refKey(p))) setAutoTrack(false);
     if (!title.trim()) setTitle(query.trim());
+  };
+
+  const onTitle = (t: string) => {
+    setTitle(t);
+    if (!queryTouched) setQuery(stripSize(t));
+    if (!sizeTouched) {
+      const s = parseSize(t);
+      setSizeText(s && !s.loose ? sizeLabel(s) : '');
+    }
   };
 
   const canSave = title.trim().length > 0 && (selected.size > 0 || (autoTrack && kwCount > 0));
@@ -158,50 +185,24 @@ export default function ItemScreen() {
             и следващия път продуктът се отваря направо.
           </Text>
         ) : null}
-        <Text style={styles.label}>Име в кошницата</Text>
+        <Text style={styles.label}>Какво купуваш</Text>
         <TextInput
           style={styles.input}
           value={title}
-          onChangeText={setTitle}
-          placeholder="напр. Прясно мляко 3%"
+          onChangeText={onTitle}
+          placeholder="напр. кашкавал Лакрима, прясно мляко 1 л"
           placeholderTextColor={C.muted}
+          autoFocus={isNew && !pick && !q}
         />
-
-        <Text style={styles.label}>Колко пъти на месец го купуваш</Text>
-        <View style={styles.stepper}>
-          <Pressable style={styles.stepBtn} onPress={() => setQty((q) => Math.max(1, q - 1))}>
-            <Icon name={ICONS.remove} color={C.accent} />
-          </Pressable>
-          <Text style={styles.qty}>{qty}</Text>
-          <Pressable style={styles.stepBtn} onPress={() => setQty((q) => Math.min(99, q + 1))}>
-            <Icon name={ICONS.add} color={C.accent} />
-          </Pressable>
-        </View>
-
-        <Text style={styles.label}>Разфасовка (не е задължително)</Text>
-        <TextInput
-          style={styles.input}
-          value={sizeText}
-          onChangeText={setSizeText}
-          placeholder="напр. 500 г, 1 л, 10 бр."
-          placeholderTextColor={C.muted}
-          autoCorrect={false}
-        />
-        {sizeText.trim() && !size ? (
-          <Text style={[styles.hint, { color: C.danger }]}>Не разбирам разфасовката. Пример: 500 г, 1,5 л.</Text>
-        ) : size ? (
-          <View style={styles.auto}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.autoTitle}>И подобни разфасовки</Text>
-              <Text style={styles.hint}>
-                {flex
-                  ? `Сравнявам на ${unitLabel(size.u)}: от ${sizeLabel({ ...size, q: size.q / 2 })} до ${sizeLabel({ ...size, q: size.q * 2.5 })}`
-                  : `Само около ${sizeLabel(size)}`}
-              </Text>
-            </View>
-            <Switch value={flex} onValueChange={setFlex} trackColor={{ true: C.accent, false: C.line }} />
-          </View>
-        ) : null}
+        <Text style={styles.hint}>
+          {autoTrack
+            ? kwText.trim()
+              ? kwCount
+                ? `Гледам всички ${kwCount} продукта с „${kwText.trim()}“ във всички магазини и избирам най-евтиния.`
+                : `Не намирам продукти с „${kwText.trim()}“. Опитай с по-малко думи.`
+              : 'Напиши какво купуваш. Не е нужно да избираш магазин или точен продукт.'
+            : `Гледам само избраните продукти (${selected.size}).`}
+        </Text>
 
         {where.length > 0 && (
           <>
@@ -219,7 +220,7 @@ export default function ItemScreen() {
                       {eur(pt.price)}
                       {pt.unit != null && pt.size && !pt.size.loose ? ` · ${eur(pt.unit)}/${unitLabel(pt.size.u)}` : ''}
                       {pt.promo ? ` · промоция −${pt.promo.discount}%${pt.promo.card ? ' с карта' : ''}` : ''}
-                      {pt.approx ? ' · грамажът не е посочен' : ''}
+                      {pt.approx ? ' · грамажът не е посочен, сметнат като търсения' : ''}
                     </Text>
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
@@ -236,6 +237,46 @@ export default function ItemScreen() {
             </Text>
           </>
         )}
+
+        <Text style={styles.label}>Колко пъти на месец го купуваш</Text>
+        <View style={styles.stepper}>
+          <Pressable style={styles.stepBtn} onPress={() => setQty((q) => Math.max(1, q - 1))}>
+            <Icon name={ICONS.remove} color={C.accent} />
+          </Pressable>
+          <Text style={styles.qty}>{qty}</Text>
+          <Pressable style={styles.stepBtn} onPress={() => setQty((q) => Math.min(99, q + 1))}>
+            <Icon name={ICONS.add} color={C.accent} />
+          </Pressable>
+        </View>
+
+        <Text style={styles.label}>Разфасовка</Text>
+        <TextInput
+          style={styles.input}
+          value={sizeText}
+          onChangeText={(t) => {
+            setSizeText(t);
+            setSizeTouched(true);
+          }}
+          placeholder={typical ? `обичайно ${sizeLabel(typical)}` : 'напр. 500 г, 1 л, 10 бр.'}
+          placeholderTextColor={C.muted}
+          autoCorrect={false}
+        />
+        {sizeText.trim() && !typed ? (
+          <Text style={[styles.hint, { color: C.danger }]}>Не разбирам разфасовката. Пример: 500 г, 1,5 л.</Text>
+        ) : size ? (
+          <View style={styles.auto}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.autoTitle}>{typed ? 'И подобни разфасовки' : `Сравнявам с ${sizeLabel(size)} и подобни`}</Text>
+              <Text style={styles.hint}>
+                {flex
+                  ? `На цена за ${unitLabel(size.u)}: от ${sizeLabel({ ...size, q: size.q / 2 })} до ${sizeLabel({ ...size, q: size.q * 2.5 })}`
+                  : `Само около ${sizeLabel(size)}`}
+                {typed ? '' : '. Най-честата в магазините — напиши друга, ако купуваш друга.'}
+              </Text>
+            </View>
+            <Switch value={flex} onValueChange={setFlex} trackColor={{ true: C.accent, false: C.line }} />
+          </View>
+        ) : null}
 
         {account.lists.length > 1 ? (
           <>
@@ -269,68 +310,73 @@ export default function ItemScreen() {
           })}
         </ScrollView>
 
-        {selectedItems.length > 0 && (
-          <>
-            <Text style={styles.section}>Избрани ({selectedItems.length})</Text>
-            <View style={styles.list}>{selectedItems.map(renderProduct)}</View>
-          </>
-        )}
-
-        <Text style={styles.section}>Търси в магазините</Text>
-        <View style={styles.searchBox}>
-          <Icon name={ICONS.search} color={C.muted} size={20} />
-          <TextInput
-            style={styles.searchInput}
-            value={query}
-            onChangeText={setQuery}
-            placeholder="мляко, кафе lavazza, олио 1л…"
-            placeholderTextColor={C.muted}
-            autoCorrect={false}
-          />
-          {query ? (
-            <Pressable onPress={() => setQuery('')}>
-              <Icon name={ICONS.close} color={C.muted} size={18} />
-            </Pressable>
-          ) : null}
-        </View>
-        <Text style={styles.hint}>
-          Отбележи всички варианти, които ти вършат работа, в различните магазини. Така ще виждаш промоцията, където и да е.
-        </Text>
-
-        <View style={styles.auto}>
+        <Pressable onPress={() => setPicking((v) => !v)} style={({ pressed }) => [styles.pickHead, pressed && { opacity: 0.7 }]}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.autoTitle}>Марката няма значение</Text>
-            <Text style={styles.hint}>
-              {autoTrack
-                ? `Следя всичко с „${kwText.trim()}“ — ${kwCount} продукта, вкл. нови`
-                : 'Изключено: следя само отметнатите продукти (марки)'}
-            </Text>
+            <Text style={styles.autoTitle}>Само определена марка или вкус</Text>
+            <Text style={styles.hint}>По избор. Отметни продуктите, ако искаш само тях.</Text>
           </View>
-          <Switch
-            value={autoTrack}
-            onValueChange={(v) => {
-              setAutoTrack(v);
-              if (v && !keywords) setKeywords(query.trim());
-            }}
-            trackColor={{ true: C.accent, false: C.line }}
-          />
-        </View>
-        {autoTrack && (
-          <TextInput
-            style={styles.input}
-            value={keywords}
-            onChangeText={setKeywords}
-            placeholder="думи, които да съдържа името"
-            placeholderTextColor={C.muted}
-          />
-        )}
+          <Text style={styles.pickArrow}>{picking ? '▾' : '›'}</Text>
+        </Pressable>
 
-        {!data ? (
-          <Text style={styles.hint}>Зареждам продуктите…</Text>
-        ) : query.trim() && results.length === 0 ? (
-          <Text style={styles.hint}>Няма намерени продукти. Опитай с по-кратка дума.</Text>
-        ) : (
-          <View style={styles.list}>{results.filter((p) => !selected.has(refKey(p))).map(renderProduct)}</View>
+        {picking && (
+          <>
+            <View style={styles.auto}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.autoTitle}>Всички с тези думи</Text>
+                <Text style={styles.hint}>
+                  {autoTrack
+                    ? `Включено: ${kwCount} продукта с „${kwText.trim()}“, вкл. нови`
+                    : 'Изключено: гледам само отметнатите'}
+                </Text>
+              </View>
+              <Switch value={autoTrack} onValueChange={setAutoTrack} trackColor={{ true: C.accent, false: C.line }} />
+            </View>
+            {autoTrack && (
+              <TextInput
+                style={styles.input}
+                value={keywords}
+                onChangeText={setKeywords}
+                placeholder={`думи в името (сега: ${stripSize(title) || '—'})`}
+                placeholderTextColor={C.muted}
+              />
+            )}
+
+            {selectedItems.length > 0 && (
+              <>
+                <Text style={styles.section}>Избрани ({selectedItems.length})</Text>
+                <View style={styles.list}>{selectedItems.map(renderProduct)}</View>
+              </>
+            )}
+
+            <Text style={styles.section}>Търси в магазините</Text>
+            <View style={styles.searchBox}>
+              <Icon name={ICONS.search} color={C.muted} size={20} />
+              <TextInput
+                style={styles.searchInput}
+                value={query}
+                onChangeText={(t) => {
+                  setQuery(t);
+                  setQueryTouched(true);
+                }}
+                placeholder="мляко, кафе lavazza, олио 1л…"
+                placeholderTextColor={C.muted}
+                autoCorrect={false}
+              />
+              {query ? (
+                <Pressable onPress={() => setQuery('')}>
+                  <Icon name={ICONS.close} color={C.muted} size={18} />
+                </Pressable>
+              ) : null}
+            </View>
+
+            {!data ? (
+              <Text style={styles.hint}>Зареждам продуктите…</Text>
+            ) : query.trim() && results.length === 0 ? (
+              <Text style={styles.hint}>Няма намерени продукти. Опитай с по-кратка дума.</Text>
+            ) : (
+              <View style={styles.list}>{results.filter((p) => !selected.has(refKey(p))).map(renderProduct)}</View>
+            )}
+          </>
         )}
       </ScrollView>
 
@@ -392,6 +438,11 @@ const styles = StyleSheet.create({
   chipOn: { backgroundColor: C.accentSoft, borderColor: C.accent },
   chipText: { color: C.muted, fontSize: 13 },
   chipTextOn: { color: C.accent, fontWeight: '700' },
+  pickHead: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 22, padding: 12,
+    backgroundColor: C.card, borderRadius: 10, borderWidth: 1, borderColor: C.line,
+  },
+  pickArrow: { fontSize: 22, color: C.accent, fontWeight: '800' },
   footer: {
     position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', gap: 10, padding: 16,
     backgroundColor: C.bg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line,

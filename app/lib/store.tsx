@@ -9,7 +9,7 @@ import {
 } from './cloud';
 import { loadData, type DataBundle, type InboxItem } from './data';
 import { compareBasket, type BasketCompare } from './compare';
-import { computeDeals, enabledChains, productsForItem, type AllDeals, type Week } from './deals';
+import { computeDeals, enabledChains, productsForItem, typicalSize, type AllDeals, type Week } from './deals';
 import { groupFromText, type GroupId } from './groups';
 import { indexCatalog, type IndexedItem } from './search';
 import { refKey, type BasketItem, type Settings } from './types';
@@ -333,15 +333,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     for (const [cid, m] of Object.entries(data?.meta.chains ?? {})) if (m.online) here.add(cid);
     return new Set([...here].filter((c) => enabled.has(c)));
   }, [data, settings]);
+  // Продукт без грамаж („кашкавал Лакрима“): сравняваме по най-честата му разфасовка, на кг/л,
+  // иначе 200 г пакет винаги би бил „по-евтин“ от 400 г.
+  const compareItems = useMemo(
+    () =>
+      basket.map((it) => {
+        if (it.size || !it.keywords) return it;
+        const s = typicalSize((productsByItem.get(it.id) ?? []).filter((p) => chainsHere.has(p.c)));
+        return s ? { ...it, size: s } : it;
+      }),
+    [basket, productsByItem, chainsHere],
+  );
   const compare = useMemo(() => {
     // Следващата седмица: обичайните цени + брошурите, които вече са излезли (промоциите от КЗП са за днес).
     return {
-      now: compareBasket(basket, productsByItem, regular, deals.best.now, chainsHere),
-      next: compareBasket(basket, productsByItem, regular, deals.best.next, chainsHere),
+      now: compareBasket(compareItems, productsByItem, regular, deals.best.now, chainsHere),
+      next: compareBasket(compareItems, productsByItem, regular, deals.best.next, chainsHere),
       // Без никакви промоции: колко струва кошницата по обичайните цени в града.
-      regular: compareBasket(basket, productsByItem, regular, new Map(), chainsHere),
+      regular: compareBasket(compareItems, productsByItem, regular, new Map(), chainsHere),
     };
-  }, [basket, productsByItem, regular, deals, chainsHere]);
+  }, [compareItems, productsByItem, regular, deals, chainsHere]);
   const itemGroup = useCallback(
     (item: BasketItem): GroupId => {
       if (item.group) return item.group as GroupId;

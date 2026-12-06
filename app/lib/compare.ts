@@ -96,8 +96,10 @@ export function compareBasket(
         byChain.set(product.c, pt);
       }
     }
+    // Най-евтиното със сигурен грамаж; предполагаемият (Lidl често не го казва) — само ако няма друго.
     let bestPt: PricePoint | null = null;
-    for (const pt of byChain.values()) if (!bestPt || pt.cost < bestPt.cost) bestPt = pt;
+    for (const pt of byChain.values()) if (!pt.approx && (!bestPt || pt.cost < bestPt.cost)) bestPt = pt;
+    if (!bestPt) for (const pt of byChain.values()) if (!bestPt || pt.cost < bestPt.cost) bestPt = pt;
     items.set(item.id, { item, byChain, best: bestPt });
   }
 

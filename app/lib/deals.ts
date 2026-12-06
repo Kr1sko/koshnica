@@ -1,4 +1,5 @@
 import { matches, tokens, type IndexedItem } from './search';
+import type { Size } from './units';
 import {
   refKey, type BasketItem, type BrochureOffer, type CardId, type ChainId, type Promo, type Settings,
 } from './types';
@@ -95,6 +96,25 @@ export function productsForItem(item: BasketItem, byKey: Map<string, IndexedItem
     }
   }
   return [...out.values()];
+}
+
+/**
+ * Най-честата разфасовка сред намерените продукти. Когато потребителят не е казал грамаж,
+ * сравняваме по нея (на кг/л, с подобните), а не по цена на опаковка: иначе 200 г винаги „печели“ пред 1 кг.
+ */
+export function typicalSize(products: IndexedItem[]): Size | undefined {
+  const count = new Map<string, { s: Size; n: number }>();
+  for (const p of products) {
+    const s = p.size;
+    if (!s || s.loose) continue;
+    const k = `${s.u}|${s.q}`;
+    const e = count.get(k) ?? { s: { q: s.q, u: s.u }, n: 0 };
+    e.n++;
+    count.set(k, e);
+  }
+  let best: { s: Size; n: number } | undefined;
+  for (const e of count.values()) if (!best || e.n > best.n) best = e;
+  return best?.s;
 }
 
 /** Веригите, които потребителят следи (Metro само с карта). */

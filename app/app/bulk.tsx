@@ -8,6 +8,7 @@ import { dominantGroup, matches, phonetic, tokens } from '@/lib/search';
 import { newId, useApp } from '@/lib/store';
 import type { BasketItem } from '@/lib/types';
 import { parseSize, sizeLabel, stripSize } from '@/lib/units';
+import { typicalSize } from '@/lib/deals';
 
 /** „кафе lavazza x2“, „2 бр. олио“, „мляко ×4“ -> { title, qty } */
 function parseLine(line: string): { title: string; qty: number } {
@@ -56,7 +57,9 @@ export default function BulkScreen() {
           (p) => p.words.slice(0, 2).some((w) => w.startsWith(stem)) || p.phWords.slice(0, 2).some((w) => w.startsWith(phStem)),
         );
         const grp = dominantGroup(head.length ? head : found) ?? groupFromText(title);
-        return { title, qty, words, size, count: found.length, grp, dup: existing.has(key(title)) };
+        // Без грамаж: сравняваме по най-честата разфасовка (и подобните), на кг/л.
+        const sized = size ?? typicalSize(found.filter((p) => p.grp === grp));
+        return { title, qty, words, size: sized, count: found.length, grp, dup: existing.has(key(title)) };
       })
       .filter((r) => r.title.length > 1);
   }, [text, index, settings.chains, basket]);

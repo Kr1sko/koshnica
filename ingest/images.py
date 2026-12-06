@@ -217,7 +217,7 @@ def ebag(codes, catalog: dict[str, str]):
             if sku and sku[1].strip() == code:
                 og = re.search(r'<meta[^>]+property="og:image"[^>]+content="([^"]+)"', page)
                 pic = img or (og[1] if og else "")
-                return code, re.sub(r"/(800|1000|1200)$", "/300", pic) or None
+                return code, re.sub(r"/\d+$", "/200", pic) or None
         return code, None
 
     out = dict(parallel(one, codes, workers=3))
@@ -301,6 +301,8 @@ def main():
     catalog = json.loads((out / "catalog.json").read_text(encoding="utf-8"))
     load = lambda f, d: json.loads((out / f).read_text(encoding="utf-8")) if (out / f).exists() else d  # noqa: E731
     images: dict[str, str] = load("images-own.json", None) or load("images.json", {})
+    # eBag няма размер 300 (връща празна картинка с логото си) — 200 е истинската снимка.
+    images = {k: re.sub(r"(ebag\.bg/products/images/\d+)/\d+$", r"\1/200", v) for k, v in images.items()}
     miss: dict[str, str] = load("images-miss.json", {})
     meta: dict[str, str] = load("images-meta.json", {})
 
