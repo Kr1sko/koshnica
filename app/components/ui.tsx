@@ -1,0 +1,125 @@
+import { SymbolView, type SymbolViewProps } from 'expo-symbols';
+import React, { useState } from 'react';
+import { Image, Pressable, StyleSheet, Text, View, type ColorValue, type ViewStyle } from 'react-native';
+
+import { CHAIN_STYLE } from '@/lib/chains';
+
+export const C = {
+  bg: '#F6F7F9',
+  card: '#FFFFFF',
+  text: '#1B1F24',
+  muted: '#6B7280',
+  line: '#E5E7EB',
+  accent: '#0E7C66',
+  accentSoft: '#E3F4EF',
+  promo: '#D6336C',
+  danger: '#C62828',
+};
+
+type IconName = { ios: string; android: string };
+
+export function Icon({ name, size = 22, color = C.text }: { name: IconName; size?: number; color?: ColorValue }) {
+  const n = { ios: name.ios, android: name.android, web: name.android } as SymbolViewProps['name'];
+  return <SymbolView name={n} size={size} tintColor={color} />;
+}
+
+export const ICONS = {
+  basket: { ios: 'basket', android: 'shopping_basket' },
+  tag: { ios: 'tag', android: 'sell' },
+  settings: { ios: 'gearshape', android: 'settings' },
+  add: { ios: 'plus', android: 'add' },
+  remove: { ios: 'minus', android: 'remove' },
+  search: { ios: 'magnifyingglass', android: 'search' },
+  checked: { ios: 'checkmark.square.fill', android: 'check_box' },
+  unchecked: { ios: 'square', android: 'check_box_outline_blank' },
+  trash: { ios: 'trash', android: 'delete' },
+  refresh: { ios: 'arrow.clockwise', android: 'refresh' },
+  store: { ios: 'storefront', android: 'storefront' },
+  close: { ios: 'xmark', android: 'close' },
+  list: { ios: 'list.bullet', android: 'format_list_bulleted' },
+  barcode: { ios: 'barcode.viewfinder', android: 'barcode_scanner' },
+  camera: { ios: 'camera', android: 'photo_camera' },
+  card: { ios: 'creditcard', android: 'credit_card' },
+} satisfies Record<string, IconName>;
+
+export function ChainBadge({ chain, small }: { chain: string; small?: boolean }) {
+  const s = CHAIN_STYLE[chain] ?? { label: chain, bg: '#999', fg: '#fff' };
+  return (
+    <View style={[styles.badge, { backgroundColor: s.bg }, small && styles.badgeSmall]}>
+      <Text style={[styles.badgeText, { color: s.fg }, small && styles.badgeTextSmall]}>{s.label}</Text>
+    </View>
+  );
+}
+
+/** Снимка на продукта; ако няма (или не се зареди) — иконата на раздела. */
+export function ProductImage({ uri, fallback, size = 44 }: { uri?: string; fallback?: string; size?: number }) {
+  const [failed, setFailed] = useState(false);
+  const box = { width: size, height: size, borderRadius: 8 };
+  if (!uri || failed) {
+    return (
+      <View style={[box, styles.imgEmpty]}>
+        <Text style={{ fontSize: size * 0.5 }}>{fallback ?? '🛒'}</Text>
+      </View>
+    );
+  }
+  return (
+    <Image
+      source={{ uri }}
+      style={[box, { backgroundColor: '#fff' }]}
+      resizeMode="contain"
+      onError={() => setFailed(true)}
+      accessibilityIgnoresInvertColors
+    />
+  );
+}
+
+export function Card({ children, style }: { children: React.ReactNode; style?: ViewStyle }) {
+  return <View style={[styles.card, style]}>{children}</View>;
+}
+
+export function Button({
+  title, onPress, kind = 'primary', icon, disabled,
+}: {
+  title: string; onPress: () => void; kind?: 'primary' | 'secondary' | 'danger'; icon?: IconName; disabled?: boolean;
+}) {
+  const bg = kind === 'primary' ? C.accent : kind === 'danger' ? '#FDECEC' : C.accentSoft;
+  const fg = kind === 'primary' ? '#fff' : kind === 'danger' ? C.danger : C.accent;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [styles.btn, { backgroundColor: bg, opacity: disabled ? 0.4 : pressed ? 0.75 : 1 }]}>
+      {icon && <Icon name={icon} size={18} color={fg} />}
+      <Text style={[styles.btnText, { color: fg }]}>{title}</Text>
+    </Pressable>
+  );
+}
+
+export function Empty({ title, text }: { title: string; text?: string }) {
+  return (
+    <View style={styles.empty}>
+      <Text style={styles.emptyTitle}>{title}</Text>
+      {text ? <Text style={styles.emptyText}>{text}</Text> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  imgEmpty: { backgroundColor: '#F2F4F3', alignItems: 'center', justifyContent: 'center' },
+  badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, alignSelf: 'flex-start' },
+  badgeSmall: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: 4 },
+  badgeText: { fontWeight: '800', fontSize: 13 },
+  badgeTextSmall: { fontSize: 11 },
+  card: {
+    backgroundColor: C.card, borderRadius: 14, padding: 14, marginHorizontal: 16, marginBottom: 12,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: C.line,
+  },
+  btn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    paddingVertical: 12, paddingHorizontal: 16, borderRadius: 12,
+  },
+  btnText: { fontWeight: '700', fontSize: 15 },
+  empty: { padding: 32, alignItems: 'center' },
+  emptyTitle: { fontSize: 17, fontWeight: '700', color: C.text, textAlign: 'center' },
+  emptyText: { fontSize: 14, color: C.muted, textAlign: 'center', marginTop: 8, lineHeight: 20 },
+});

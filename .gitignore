@@ -1,0 +1,12 @@
+ingest/cache/
+logs/
+app/public/data/
+npm-install.log
+__pycache__/
+.claude/
+
+# данните се правят от GitHub Actions и се публикуват в GitHub Pages
+data/
+
+# снимки за „входящи“ (лични)
+inbox/

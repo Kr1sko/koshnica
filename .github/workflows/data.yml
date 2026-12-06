@@ -1,0 +1,82 @@
+# Всеки ден: цените от kolkostruva.bg (КЗП) + брошурите на Kaufland и Lidl -> GitHub Pages.
+# Billa се чете с AI на компютъра (седмичната задача „Кошница: брошура Billa“), която качва
+# ingest/ai/billa.json — това пуска процеса отново и офертите на Billa влизат в данните.
+#
+# Публичен адрес на данните: https://<потребител>.github.io/<хранилище>/v1/
+# Лични данни няма: кошниците и картите стоят само на телефона.
+name: Данни
+
+on:
+  schedule:
+    - cron: "15 4 * * *" # 06:15 българско зимно време (07:15 лятно)
+  push:
+    branches: [main]
+    paths:
+      - "ingest/**"
+      - ".github/workflows/data.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Архивите на КЗП по дни — да не се свалят пак, ако вече ги имаме.
+      - uses: actions/cache@v4
+        with:
+          path: ingest/cache
+          key: kzp-${{ github.run_id }}
+          restore-keys: kzp-
+
+      # Предишното състояние от сайта: архивът със снимки расте всяка седмица,
+      # а офертите на верига, която днес не отговаря, остават от вчера.
+      - name: Предишни данни от сайта
+        run: |
+          mkdir -p data/v1
+          for f in images.json brochures.json; do
+            curl -fsSL "$SITE/v1/$f" -o "data/v1/$f" || rm -f "data/v1/$f"
+          done
+          ls -la data/v1
+
+      - name: Цени от kolkostruva.bg
+        run: |
+          find ingest/cache -name '*.zip' -mtime +7 -delete 2>/dev/null || true
+          python -X utf8 ingest/kolkostruva_ingest.py
+
+      - name: Брошури
+        run: python -X utf8 ingest/brochures.py
+
+      # „Входящи“ от снимките са лични — не ги публикуваме.
+      - name: Без лични данни
+        run: echo '{"generated":"","items":[]}' > data/v1/inbox.json
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: data
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

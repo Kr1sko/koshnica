@@ -1,0 +1,75 @@
+"""Сваля страниците на брошурите, които нямат структурирани данни, за да ги прочете AI (Claude).
+
+    python ingest/brochure_pages.py            # Billa
+    python ingest/brochure_pages.py --check    # само казва дали има нова брошура
+
+Страниците отиват в ingest/cache/pages/<верига>/<идентификатор>/pNN.jpg.
+След това Claude Code ги чете и записва ingest/ai/<верига>.json (виж README).
+`brochures.py` взима офертите от там.
+
+Fantastico (FlippingBook) още не се сваля автоматично: страниците му са зад подписани адреси.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36"
+HERE = Path(__file__).resolve().parent
+
+
+def get(url: str) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "bg-BG,bg;q=0.9"})
+    with urllib.request.urlopen(req, timeout=90) as r:
+        return r.read()
+
+
+def billa(check: bool = False) -> dict:
+    page = get("https://www.billa.bg/promocii/sedmichna-broshura").decode("utf-8", "replace")
+    pubs = sorted(set(re.findall(r'data-publication="(https://view\.publitas\.com/[^"]+)"', page)))
+    if not pubs:
+        raise RuntimeError("не намирам брошура на billa.bg")
+    out = []
+    for pub in pubs:
+        pub = pub.rstrip("/")
+        slug = pub.rsplit("/", 1)[-1]
+        # „..._03-12-09-12-2026__cw49_web“ -> 2026-12-03 .. 2026-12-09
+        m = re.search(r"(\d\d)-(\d\d)-(\d\d)-(\d\d)-(\d{4})", slug)
+        frm, to = (f"{m[5]}-{m[2]}-{m[1]}", f"{m[5]}-{m[4]}-{m[3]}") if m else (None, None)
+        folder = HERE / "cache" / "pages" / "billa" / slug
+        info = {"chain": "billa", "id": slug, "url": pub + "/", "from": frm, "to": to, "folder": str(folder)}
+        ai = HERE / "ai" / "billa.json"
+        if ai.exists():
+            info["already_read"] = json.loads(ai.read_text(encoding="utf-8")).get("id") == slug
+        if not check:
+            spreads = json.loads(get(pub + "/spreads.json"))
+            folder.mkdir(parents=True, exist_ok=True)
+            n = 0
+            for sp in spreads:
+                for p in sp["pages"]:
+                    f = folder / f"p{p['number']:02d}.jpg"
+                    if not f.exists() or f.stat().st_size == 0:
+                        f.write_bytes(get("https://view.publitas.com" + p["images"]["at1200"]))
+                        time.sleep(0.3)
+                    n += 1
+            info["pages"] = n
+        out.append(info)
+    return {"billa": out}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--check", action="store_true", help="само провери, без да сваляш")
+    args = ap.parse_args()
+    print(json.dumps(billa(args.check), ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    main()
