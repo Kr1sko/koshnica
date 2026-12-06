@@ -102,7 +102,14 @@ def main():
     finish(basket(0.68, tag=True), 1024).convert("LA").convert("RGBA").save(OUT / "android-icon-monochrome.png")
     finish(on_green(0.92, rounded=True), 1024).save(OUT / "splash-icon.png")
     finish(on_green(0.92, rounded=True), 48).save(OUT / "favicon.png")
-    print("Готово:", ", ".join(p.name for p in sorted(OUT.glob("*.png"))))
+    # Уеб версията (iPhone: „Добави към началния екран“; Android: инсталиране от браузъра).
+    pub = OUT.parent.parent / "public"
+    pub.mkdir(exist_ok=True)
+    full = on_green(0.92).convert("RGB")
+    finish(full, 180).save(pub / "apple-touch-icon.png")
+    finish(full, 192).save(pub / "icon-192.png")
+    finish(full, 512).save(pub / "icon-512.png")
+    print("Готово:", ", ".join(p.name for p in sorted(OUT.glob("*.png"))), "+ public/apple-touch-icon.png, icon-192/512.png")
 
 
 if __name__ == "__main__":

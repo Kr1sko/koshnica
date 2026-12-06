@@ -1,4 +1,6 @@
 # Всеки ден: цените от kolkostruva.bg (КЗП) + брошурите на Kaufland и Lidl -> GitHub Pages.
+# Пак тук се сглобява уеб версията на приложението (за iPhone: Safari → „Добави към началния екран“):
+#   https://<потребител>.github.io/<хранилище>/
 # Billa се чете с AI на компютъра (седмичната задача „Кошница: брошура Billa“), която качва
 # ingest/ai/billa.json — това пуска процеса отново и офертите на Billa влизат в данните.
 #
@@ -13,6 +15,7 @@ on:
     branches: [main]
     paths:
       - "ingest/**"
+      - "app/**"
       - ".github/workflows/data.yml"
   workflow_dispatch:
 
@@ -29,14 +32,18 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
 
       # Архивите на КЗП по дни — да не се свалят пак, ако вече ги имаме.
       - uses: actions/cache@v4
@@ -49,6 +56,7 @@ jobs:
       # а офертите на верига, която днес не отговаря, остават от вчера.
       - name: Предишни данни от сайта
         run: |
+          SITE="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
           mkdir -p data/v1
           for f in images.json brochures.json; do
             curl -fsSL "$SITE/v1/$f" -o "data/v1/$f" || rm -f "data/v1/$f"
@@ -67,9 +75,25 @@ jobs:
       - name: Без лични данни
         run: echo '{"generated":"","items":[]}' > data/v1/inbox.json
 
+      # Уеб версията: в корена на сайта; данните — в /v1.
+      - name: Уеб версия на приложението
+        working-directory: app
+        run: |
+          npm ci
+          node -e "
+            const fs = require('fs');
+            const j = JSON.parse(fs.readFileSync('app.json', 'utf8'));
+            j.expo.experiments = { ...(j.expo.experiments || {}), baseUrl: '/' + process.env.GITHUB_REPOSITORY.split('/')[1] };
+            fs.writeFileSync('app.json', JSON.stringify(j, null, 2));
+          "
+          npx expo export -p web --output-dir ../site
+          node scripts/web-pwa.mjs ../site "/${GITHUB_REPOSITORY#*/}"
+          cp -r ../data/v1 ../site/v1
+          du -sh ../site
+
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: data
+          path: site
 
   deploy:
     needs: build
