@@ -23,7 +23,7 @@ concurrency:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: app
@@ -68,7 +68,14 @@ jobs:
       # Само arm64 — всички телефони от последните години; по-малък файл и по-бързо сглобяване.
       - name: Сглобяване
         working-directory: app/android
-        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
+        run: |
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
+          cp app/build/outputs/apk/release/app-release.apk ../koshnica.apk
+
+      # Копие за x86_64 само за пробата на емулатора (телефонът получава arm64).
+      - name: Сглобяване за емулатора
+        working-directory: app/android
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=x86_64
 
       # Проба преди публикуване: инсталира APK на емулатор и проверява, че не пада при старт.
       - name: KVM
@@ -99,7 +106,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk koshnica.apk
           ls -la koshnica.apk
           tag="apk-${GITHUB_RUN_NUMBER}"
           gh release create "$tag" koshnica.apk \
