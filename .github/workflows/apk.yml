@@ -78,6 +78,6 @@ jobs:
           ls -la koshnica.apk
           tag="apk-${GITHUB_RUN_NUMBER}"
           gh release create "$tag" koshnica.apk \
-            --title "Кошница 1.0.${GITHUB_RUN_NUMBER}" \
+            --title "Инфлаченко 1.0.${GITHUB_RUN_NUMBER}" \
             --notes "Инсталирай koshnica.apk на телефона (Android). Новата версия се слага върху старата, кошницата остава. Сглобено от ${GITHUB_SHA::7}." \
             --latest
