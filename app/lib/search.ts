@@ -70,7 +70,7 @@ export function indexCatalog(
   items: CatalogItem[], brochures: BrochureOffer[] = [], images: Record<string, string> = {},
 ): IndexedItem[] {
   const out: IndexedItem[] = items.map((it) => ({
-    ...withText(it, it.n), grp: groupFromKzp(it.g), src: 'kzp' as const, size: parseSize(it.n),
+    ...withText(it, it.n), grp: it.g ? groupFromKzp(it.g) : groupFromText(it.t, it.n), src: 'kzp' as const, size: parseSize(it.n),
     img: images[`${it.c}|${it.k}`],
   }));
   const byKey = new Map(out.map((it) => [`${it.c}|${it.k}`, it]));

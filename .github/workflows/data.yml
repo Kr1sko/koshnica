@@ -18,6 +18,10 @@ on:
       - "app/**"
       - ".github/workflows/data.yml"
   workflow_dispatch:
+    inputs:
+      ebag_budget:
+        description: "Колко продукта на eBag да се проверят (първия път: 25000)"
+        default: "4000"
 
 permissions:
   contents: read
@@ -31,7 +35,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
 
@@ -58,9 +62,12 @@ jobs:
         run: |
           SITE="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
           mkdir -p data/v1
-          for f in images-own.json images-miss.json images-meta.json brochures.json; do
+          for f in images-own.json images-miss.json images-meta.json brochures.json shops-ebag.json; do
             curl -fsSL "$SITE/v1/$f" -o "data/v1/$f" || rm -f "data/v1/$f"
           done
+          # Вчерашните онлайн каталози — ако днес някой магазин не отговори.
+          curl -fsSL "$SITE/v1/catalog.json" -o data/v1/catalog-prev.json || rm -f data/v1/catalog-prev.json
+          curl -fsSL "$SITE/v1/prices/shops.json" -o data/v1/shops-prev.json || rm -f data/v1/shops-prev.json
           # Първия път няма images-own.json: собствените снимки са в images.json.
           [ -f data/v1/images-own.json ] || curl -fsSL "$SITE/v1/images.json" -o data/v1/images-own.json || true
           ls -la data/v1
@@ -72,6 +79,12 @@ jobs:
 
       - name: Брошури
         run: python -X utf8 ingest/brochures.py
+
+      # Всички артикули на онлайн магазините (eBag, BulMag, Avanti) — КЗП покрива само основните стоки.
+      - name: Онлайн каталози
+        env:
+          EBAG_BUDGET: ${{ github.event.inputs.ebag_budget || '4000' }}
+        run: python -X utf8 ingest/shops.py
 
       # Снимки от онлайн магазините (Metro, BulMag, Avanti, eBag, Kaufland) + от друга верига по име.
       - name: Снимки

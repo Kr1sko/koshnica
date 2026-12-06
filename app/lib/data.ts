@@ -84,7 +84,8 @@ export async function loadData(city: string): Promise<DataBundle> {
     if (!cm || !cc || !cat) throw new Error('Няма връзка със сървъра с данни и няма запазени данни.');
     const br = (await readCache<Brochures>(K.brochures)) ?? EMPTY_BROCHURES;
     const on = await readCache<Cached<CityPrice[]>>(K.prices('online'));
-    const prices = [...(pr?.value ?? []), ...(on?.value ?? [])];
+    const sh = await readCache<Cached<CityPrice[]>>(K.prices('shops'));
+    const prices = [...(sh?.value ?? []), ...(pr?.value ?? []), ...(on?.value ?? [])];
     return {
       meta: cm, cities: cc.value, catalog: cat.value, prices, promos: promosOf(prices),
       brochures: br, inbox: (await readCache<InboxItem[]>(K.inbox)) ?? [],
@@ -106,17 +107,19 @@ export async function loadData(city: string): Promise<DataBundle> {
     }
   };
 
-  const [cities, catalog, cityPrices, online, brochures, inbox, images] = await Promise.all([
+  const [cities, catalog, cityPrices, online, shops, brochures, inbox, images] = await Promise.all([
     cached<City[]>(K.cities, 'cities.json'),
     cached<CatalogItem[]>(K.catalog, 'catalog.json'),
     cached<CityPrice[]>(K.prices(city), `prices/${city}.json`, []),
     cached<CityPrice[]>(K.prices('online'), 'prices/online.json', []),
+    // Пълните каталози на онлайн магазините (eBag, BulMag, Avanti): артикулите извън КЗП.
+    cached<CityPrice[]>(K.prices('shops'), 'prices/shops.json', []),
     loadBrochures(),
     loadInbox(),
     fetchOrCache<Record<string, string>>(K.images, 'images.json', {}),
   ]);
   await writeCache(K.meta, meta);
-  const prices = [...cityPrices, ...online];
+  const prices = [...shops, ...cityPrices, ...online];
   return { meta, cities, catalog, prices, promos: promosOf(prices), brochures, inbox, images, offline: false };
 }
 
