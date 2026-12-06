@@ -51,6 +51,14 @@
           "icon": "./assets/images/android-icon-monochrome.png",
           "color": "#0E7C66"
         }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "# WorkManager (фоновата задача за известията): R8 махаше конструктора на базата му и приложението падаше при старт.\n-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class androidx.work.impl.** { *; }\n"
+          }
+        }
       ]
     ],
     "experiments": {
