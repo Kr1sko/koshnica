@@ -1,0 +1,83 @@
+# Сглобява APK за Android от кода в app/ и го публикува в Releases.
+# Изтегляне на последната версия: https://github.com/<потребител>/<хранилище>/releases/latest/download/koshnica.apk
+#
+# Пуска се ръчно (Actions → APK → Run workflow) или при промяна в app/ на клон main.
+# Новият APK се инсталира върху стария: кошницата на телефона остава.
+name: APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - ".github/workflows/apk.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('app/package-lock.json') }}
+          restore-keys: gradle-
+
+      - run: npm ci
+
+      # Номер на версията = номер на сглобяването, за да може новият APK да се инсталира върху стария.
+      - name: Версия
+        run: |
+          node -e "
+            const fs = require('fs');
+            const j = JSON.parse(fs.readFileSync('app.json', 'utf8'));
+            j.expo.android.versionCode = Number(process.env.GITHUB_RUN_NUMBER);
+            j.expo.version = '1.0.' + process.env.GITHUB_RUN_NUMBER;
+            fs.writeFileSync('app.json', JSON.stringify(j, null, 2));
+          "
+
+      - name: Android проект (Expo prebuild)
+        run: npx expo prebuild --platform android --no-install
+
+      # Само arm64 — всички телефони от последните години; по-малък файл и по-бързо сглобяване.
+      - name: Сглобяване
+        working-directory: app/android
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
+
+      - name: Публикуване
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk koshnica.apk
+          ls -la koshnica.apk
+          tag="apk-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" koshnica.apk \
+            --title "Кошница 1.0.${GITHUB_RUN_NUMBER}" \
+            --notes "Инсталирай koshnica.apk на телефона (Android). Новата версия се слага върху старата, кошницата остава. Сглобено от ${GITHUB_SHA::7}." \
+            --latest
