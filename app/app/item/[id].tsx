@@ -16,7 +16,7 @@ export default function ItemScreen() {
   const { id, q, ean, img, pick, unknown } = useLocalSearchParams<{
     id: string; q?: string; ean?: string; img?: string; pick?: string; unknown?: string;
   }>();
-  const { basket, index, byKey, data, settings, deals, itemGroup, saveItem, removeItem, regular, chainsHere } = useApp();
+  const { basket, index, byKey, data, settings, deals, itemGroup, saveItem, removeItem, regular, chainsHere, account } = useApp();
   const existing = basket.find((b) => b.id === id);
   const isNew = !existing;
 
@@ -35,6 +35,8 @@ export default function ItemScreen() {
     return s && !s.loose ? s : undefined;
   }, [sizeText]);
   const [group, setGroup] = useState<string>(existing?.group ?? '');
+  // В коя кошница: моята или споделена с мен (когато имам повече от една).
+  const [list, setList] = useState<string | undefined>(existing?.list ?? account.myList ?? undefined);
   const [selected, setSelected] = useState<Map<string, ProductRef>>(() => {
     const refs = existing?.products ?? [];
     // От баркода: продуктът във веригата, който има точно този баркод.
@@ -96,6 +98,7 @@ export default function ItemScreen() {
       flex,
       ean: existing?.ean ?? (ean || undefined),
       img: existing?.img ?? (img || undefined),
+      list,
       createdAt: existing?.createdAt ?? Date.now(),
     };
     saveItem(item);
@@ -233,6 +236,24 @@ export default function ItemScreen() {
             </Text>
           </>
         )}
+
+        {account.lists.length > 1 ? (
+          <>
+            <Text style={styles.label}>В коя кошница</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              {account.lists.map((l) => {
+                const on = list === l.id;
+                return (
+                  <Pressable key={l.id} onPress={() => setList(l.id)} style={[styles.chip, on && styles.chipOn]}>
+                    <Text style={[styles.chipText, on && styles.chipTextOn]}>
+                      {l.mine ? '🧺 Моята' : `👪 на ${l.ownerName}`}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </>
+        ) : null}
 
         <Text style={styles.label}>Раздел</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>

@@ -104,6 +104,8 @@ export type BasketItem = {
   ean?: string;
   /** Снимка на продукта (напр. от Open Food Facts при сканиране). */
   img?: string;
+  /** В коя кошница е (id в облака). Без акаунт — няма. */
+  list?: string;
   createdAt: number;
 };
 

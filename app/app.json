@@ -49,7 +49,9 @@
       "typedRoutes": true
     },
     "extra": {
-      "dataUrl": "https://kr1sko.github.io/koshnica/v1"
+      "dataUrl": "https://kr1sko.github.io/koshnica/v1",
+      "supabaseUrl": "",
+      "supabaseKey": ""
     }
   }
 }

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
+import { AccountCard } from '@/components/AccountCard';
 import { Button, C, Card, ChainBadge, Icon, ICONS } from '@/components/ui';
 import { ALL_CHAINS, CARDS, CHAIN_NOTE } from '@/lib/chains';
 import { normalize } from '@/lib/search';
@@ -25,6 +26,8 @@ export default function SettingsScreen() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={{ paddingVertical: 12 }} keyboardShouldPersistTaps="handled">
+      <AccountCard />
+
       <Text style={styles.section}>Град</Text>
       <Card>
         <Pressable onPress={() => setPickCity((v) => !v)} style={styles.cityRow}>

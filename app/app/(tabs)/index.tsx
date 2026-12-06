@@ -10,7 +10,7 @@ import { sizeLabel, unitLabel } from '@/lib/units';
 import type { BasketItem } from '@/lib/types';
 
 export default function BasketScreen() {
-  const { basket, deals, compare, error, data, itemGroup, inbox, byKey } = useApp();
+  const { basket, deals, compare, error, data, itemGroup, inbox, byKey, listLabel } = useApp();
 
   const byGroup = new Map<GroupId, BasketItem[]>();
   for (const it of basket) {
@@ -79,6 +79,7 @@ export default function BasketScreen() {
                   <Text style={styles.title}>{item.title}</Text>
                   <Text style={styles.qty}>× {item.qty} / мес.</Text>
                 </View>
+                {listLabel(item) ? <Text style={styles.from}>👪 {listLabel(item)}</Text> : null}
                 {item.size ? <Text style={styles.noPromo}>{sizeLabel(item.size)}{item.flex !== false ? ' или подобна' : ''}</Text> : null}
                 {now ? (
                   <View style={styles.promoRow}>
@@ -121,6 +122,7 @@ export default function BasketScreen() {
 }
 
 const styles = StyleSheet.create({
+  from: { color: C.accent, fontSize: 12, fontWeight: '600' },
   inbox: {
     marginHorizontal: 16, marginBottom: 8, padding: 12, borderRadius: 12,
     backgroundColor: '#FFF7E0', borderWidth: 1, borderColor: '#F2D27A',
