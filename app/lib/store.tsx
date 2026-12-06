@@ -315,7 +315,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (ready) refresh();
   }, [ready, refresh]);
 
-  const index = useMemo(() => (data ? indexCatalog(data.catalog, data.brochures.offers, data.images) : []), [data]);
+  // Веригите в избрания град (+ онлайн), които потребителят следи. Ключът е низ, за да не се
+  // преизчислява всичко при всяка промяна в настройките.
+  const chainsKey = useMemo(() => {
+    const enabled = enabledChains(settings);
+    const city = data?.cities.find((c) => c.code === settings.city);
+    const here = new Set<string>(city?.chains ?? []);
+    for (const [cid, m] of Object.entries(data?.meta.chains ?? {})) if (m.online) here.add(cid);
+    return [...here].filter((c) => enabled.has(c)).sort().join(',');
+  }, [data, settings]);
+  const chainsHere = useMemo(() => new Set<string>(chainsKey ? chainsKey.split(',') : []), [chainsKey]);
+  // Само продуктите на веригите тук: каталогът е 70 000+, а в един град са ~30 000 — двойно по-бързо.
+  const index = useMemo(
+    () =>
+      data
+        ? indexCatalog(
+            data.catalog.filter((p) => chainsHere.has(p.c)),
+            data.brochures.offers.filter((o) => chainsHere.has(o.c)),
+            data.images,
+          )
+        : [],
+    [data, chainsHere],
+  );
   const byKey = useMemo(() => new Map(index.map((p) => [refKey(p), p])), [index]);
   const productsByItem = useMemo(
     () => new Map(basket.map((it) => [it.id, productsForItem(it, byKey, index)])),
@@ -326,13 +347,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [basket, index, byKey, data, settings, productsByItem],
   );
   const regular = useMemo(() => new Map((data?.prices ?? []).map((x) => [refKey(x), x.p])), [data]);
-  const chainsHere = useMemo(() => {
-    const enabled = enabledChains(settings);
-    const city = data?.cities.find((c) => c.code === settings.city);
-    const here = new Set<string>(city?.chains ?? []);
-    for (const [cid, m] of Object.entries(data?.meta.chains ?? {})) if (m.online) here.add(cid);
-    return new Set([...here].filter((c) => enabled.has(c)));
-  }, [data, settings]);
   // Продукт без грамаж („кашкавал Лакрима“): сравняваме по най-честата му разфасовка, на кг/л,
   // иначе 200 г пакет винаги би бил „по-евтин“ от 400 г.
   const compareItems = useMemo(

@@ -325,7 +325,9 @@ def main():
         if key in seen:
             continue
         seen.add(key)
-        added.append({"c": r["c"], "k": r["k"], "n": r["n"], "g": 0, "p": r["p"], "t": r.get("t", "")})
+        # Само последното ниво на категорията („Био > Био снакс > Био солети“ -> „Био солети“): по-малък файл.
+        cat = re.split(r"\s*[>/]\s*", r.get("t") or "")[-1].strip()
+        added.append({"c": r["c"], "k": r["k"], "n": r["n"], "g": 0, "p": r["p"], "t": cat})
         pr = {"c": r["c"], "k": r["k"], "p": r["p"], "nt": 1}
         if r.get("s"):
             pr["s"], pr["ns"] = r["s"], 1

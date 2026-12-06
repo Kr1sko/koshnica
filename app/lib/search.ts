@@ -29,7 +29,18 @@ const CYR: Record<string, string> = {
  * Фонетичен ключ, еднакъв за кирилица и латиница: „лакрима“ = „Lacrima“, „лаваца“ = „Lavazza“,
  * „Верея“ = „Vereya“. Веригите пишат марките ту на кирилица, ту на латиница.
  */
+const phCache = new Map<string, string>();
+
 export function phonetic(word: string): string {
+  // Думите се повтарят хиляди пъти (марки, „мляко“, „гр“) — смятаме всяка веднъж.
+  const hit = phCache.get(word);
+  if (hit !== undefined) return hit;
+  const r = phoneticRaw(word);
+  if (phCache.size < 200_000) phCache.set(word, r);
+  return r;
+}
+
+function phoneticRaw(word: string): string {
   let s = '';
   for (const ch of word) s += CYR[ch] ?? ch;
   return s
@@ -69,8 +80,20 @@ function withText<T extends CatalogItem>(it: T, n: string) {
 export function indexCatalog(
   items: CatalogItem[], brochures: BrochureOffer[] = [], images: Record<string, string> = {},
 ): IndexedItem[] {
+  // Разделът по категорията на магазина: категориите са ~2000, продуктите — 70 000.
+  const byCat = new Map<string, GroupId>();
+  const groupOf = (it: CatalogItem): GroupId => {
+    if (it.g) return groupFromKzp(it.g);
+    const t = it.t ?? '';
+    let g = byCat.get(t);
+    if (g === undefined) {
+      g = t ? groupFromText(t) : 'other';
+      byCat.set(t, g);
+    }
+    return g === 'other' ? groupFromText(t, it.n) : g;
+  };
   const out: IndexedItem[] = items.map((it) => ({
-    ...withText(it, it.n), grp: it.g ? groupFromKzp(it.g) : groupFromText(it.t, it.n), src: 'kzp' as const, size: parseSize(it.n),
+    ...withText(it, it.n), grp: groupOf(it), src: 'kzp' as const, size: parseSize(it.n),
     img: images[`${it.c}|${it.k}`],
   }));
   const byKey = new Map(out.map((it) => [`${it.c}|${it.k}`, it]));
