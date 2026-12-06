@@ -62,7 +62,7 @@ jobs:
         run: |
           SITE="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
           mkdir -p data/v1
-          for f in images-own.json images-miss.json images-meta.json brochures.json shops-ebag.json; do
+          for f in images-own.json images-miss.json images-meta.json brochures.json shops-ebag.json history.json; do
             curl -fsSL "$SITE/v1/$f" -o "data/v1/$f" || rm -f "data/v1/$f"
           done
           # Вчерашните онлайн каталози — ако днес някой магазин не отговори.
@@ -85,6 +85,10 @@ jobs:
         env:
           EBAG_BUDGET: ${{ github.event.inputs.ebag_budget || '4000' }}
         run: python -X utf8 ingest/shops.py
+
+      # Историята на цените (средна за 3 месеца, най-ниска) — първия път се попълва от архивите на КЗП.
+      - name: История на цените
+        run: python -X utf8 ingest/history.py
 
       # Снимки от онлайн магазините (Metro, BulMag, Avanti, eBag, Kaufland) + от друга верига по име.
       - name: Снимки
