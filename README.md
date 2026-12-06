@@ -1,4 +1,4 @@
-# Кошница
+# Инфлаченко
 
 Мобилно приложение (Android, после iPhone). В него всеки си прави кошница с нещата, които купува всеки месец, и вижда в кой магазин са в промоция.
 
@@ -104,7 +104,7 @@ npm --prefix app run web
 
 1. **Проект.** https://supabase.com → вход с GitHub → New project: име `koshnica`, регион **Frankfurt (EU)**. Паролата на базата я пазиш ти.
 2. **Схемата.** SQL Editor → New query → поставяш целия `supabase/schema.sql` → Run.
-3. **Код вместо линк в имейла.** Authentication → Emails → шаблоните **Magic Link** и **Confirm signup**: в тялото на всеки слагаш `Кодът ти за вход в Кошница: <h2>{{ .Token }}</h2>`.
+3. **Код вместо линк в имейла.** Authentication → Emails → шаблоните **Magic Link** и **Confirm signup**: в тялото на всеки слагаш `Кодът ти за вход в Инфлаченко: <h2>{{ .Token }}</h2>`.
 4. **Изпращане на имейли.** Вграденият изпращач на Supabase праща само до членовете на екипа. Затова: Authentication → Emails → SMTP Settings → Enable custom SMTP, например Gmail:
    - сървър `smtp.gmail.com`, порт `465`;
    - потребител: твоят Gmail;

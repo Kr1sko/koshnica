@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Button, C } from '@/components/ui';
 import { humanError, sendCode, verifyCode } from '@/lib/cloud';
@@ -43,8 +43,8 @@ export function Login() {
   return (
     <KeyboardAvoidingView style={styles.wrap} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.box}>
-        <Text style={styles.logo}>🧺</Text>
-        <Text style={styles.title}>Кошница</Text>
+        <Image source={require('@/assets/images/icon.png')} style={styles.logo} />
+        <Text style={styles.title}>Инфлаченко</Text>
         <Text style={styles.sub}>Къде е най-евтина твоята кошница тази седмица.</Text>
 
         {step === 'email' ? (
@@ -100,7 +100,7 @@ export function Login() {
 const styles = StyleSheet.create({
   wrap: { flex: 1, backgroundColor: C.bg, justifyContent: 'center', padding: 20 },
   box: { backgroundColor: C.card, borderRadius: 16, padding: 22, gap: 12, maxWidth: 440, width: '100%', alignSelf: 'center' },
-  logo: { fontSize: 44, textAlign: 'center' },
+  logo: { width: 84, height: 84, borderRadius: 20, alignSelf: 'center' },
   title: { fontSize: 26, fontWeight: '800', textAlign: 'center', color: C.text },
   sub: { color: C.muted, textAlign: 'center', marginBottom: 8 },
   label: { color: C.muted, fontSize: 13, fontWeight: '600' },

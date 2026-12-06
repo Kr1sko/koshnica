@@ -1,4 +1,4 @@
-"""Рисува иконата на приложението (кошница + етикет за промоция) във всички нужни размери.
+"""Рисува иконата на Инфлаченко (кошница с % в нея) във всички нужни размери.
 
     python -I app/scripts/make-icons.py
 
@@ -36,7 +36,11 @@ def font(px: int):
     return ImageFont.load_default()
 
 
-def basket(scale: float, color=WHITE, tag=True, hole=(0, 0, 0, 0)) -> Image.Image:
+# Къде е процентът: "inside" — голям, в кошницата; "above" — в кръгче над дръжката.
+VARIANT = "inside"
+
+
+def basket(scale: float, color=WHITE, tag=True, hole=(0, 0, 0, 0), variant: str | None = None) -> Image.Image:
     """Кошницата в рамка 1024×1024, смалена около центъра с `scale`."""
     im = Image.new("RGBA", (N, N), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
@@ -58,6 +62,11 @@ def basket(scale: float, color=WHITE, tag=True, hole=(0, 0, 0, 0)) -> Image.Imag
     # Тяло (трапец)
     d.polygon([P(250, 560), P(774, 560), P(700, 820), P(324, 820)], fill=color)
     d.rounded_rectangle((*P(324, 760), *P(700, 830)), radius=W(36), fill=color)
+    variant = variant or VARIANT
+    if variant == "inside":
+        # Процентът е изрязан в тялото на кошницата (корал, ако има етикет; иначе дупка).
+        d.text(P(512, 694), "%", font=font(round(W(250))), fill=CORAL if tag else hole, anchor="mm")
+        return im
     # Прорези на плетката
     for x in (390, 512, 634):
         top, bot = 600, 775
@@ -67,8 +76,8 @@ def basket(scale: float, color=WHITE, tag=True, hole=(0, 0, 0, 0)) -> Image.Imag
         for (px, py) in (P(x, top), P(x - lean, bot)):
             d.ellipse((px - r, py - r, px + r, py + r), fill=hole)
     if tag:
-        cx, cy = P(760, 300)
-        r = W(128)
+        cx, cy = P(512, 215) if variant == "above" else P(760, 300)
+        r = W(118) if variant == "above" else W(128)
         d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=CORAL)
         d.text((cx, cy + W(4)), "%", font=font(round(W(150))), fill=WHITE, anchor="mm")
     return im
@@ -99,7 +108,8 @@ def main():
     # Android: предният план трябва да е в безопасната зона (~66% в центъра).
     finish(basket(0.68), 1024).save(OUT / "android-icon-foreground.png")
     finish(gradient(N), 1024).save(OUT / "android-icon-background.png")
-    finish(basket(0.68, tag=True), 1024).convert("LA").convert("RGBA").save(OUT / "android-icon-monochrome.png")
+    # Монохромна (Android 13+ „тематични“ икони): силует, процентът е дупка.
+    finish(basket(0.68, tag=False), 1024).save(OUT / "android-icon-monochrome.png")
     finish(on_green(0.92, rounded=True), 1024).save(OUT / "splash-icon.png")
     finish(on_green(0.92, rounded=True), 48).save(OUT / "favicon.png")
     # Уеб версията (iPhone: „Добави към началния екран“; Android: инсталиране от браузъра).

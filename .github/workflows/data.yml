@@ -31,7 +31,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -58,9 +58,11 @@ jobs:
         run: |
           SITE="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
           mkdir -p data/v1
-          for f in images.json brochures.json; do
+          for f in images-own.json images-miss.json images-meta.json brochures.json; do
             curl -fsSL "$SITE/v1/$f" -o "data/v1/$f" || rm -f "data/v1/$f"
           done
+          # Първия път няма images-own.json: собствените снимки са в images.json.
+          [ -f data/v1/images-own.json ] || curl -fsSL "$SITE/v1/images.json" -o data/v1/images-own.json || true
           ls -la data/v1
 
       - name: Цени от kolkostruva.bg
@@ -70,6 +72,10 @@ jobs:
 
       - name: Брошури
         run: python -X utf8 ingest/brochures.py
+
+      # Снимки от онлайн магазините (Metro, BulMag, Avanti, eBag, Kaufland) + от друга верига по име.
+      - name: Снимки
+        run: python -X utf8 ingest/images.py
 
       # „Входящи“ от снимките са лични — не ги публикуваме.
       - name: Без лични данни

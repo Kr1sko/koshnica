@@ -324,13 +324,18 @@ def main():
     print(f"Готово: {len(offers)} оферти -> {args.out} ({args.out.stat().st_size/1024:.0f} KB)")
 
     # Архив със снимки: всеки продукт, който някога е бил в брошура, пази снимката си. Расте всяка седмица.
-    img_path = args.out.parent / "images.json"
-    images = json.loads(img_path.read_text(encoding="utf-8")) if img_path.exists() else {}
+    # Собствените снимки са в images-own.json; images.py после прави images.json (+ снимки от друга верига).
+    img_path = args.out.parent / "images-own.json"
+    old_path = args.out.parent / "images.json"
+    src = img_path if img_path.exists() else old_path
+    images = json.loads(src.read_text(encoding="utf-8")) if src.exists() else {}
     before = len(images)
     for o in offers:
         if o.get("img") and o.get("k"):
             images[f"{o['c']}|{o['k']}"] = o["img"]
     img_path.write_text(json.dumps(images, ensure_ascii=False, separators=(",", ":"), sort_keys=True), encoding="utf-8")
+    if not old_path.exists() or src == old_path:
+        old_path.write_text(img_path.read_text(encoding="utf-8"), encoding="utf-8")  # докато images.py не е минал
     print(f"Снимки: {len(images)} (+{len(images) - before}) -> {img_path}")
 
 

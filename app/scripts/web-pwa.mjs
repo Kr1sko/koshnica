@@ -17,8 +17,8 @@ writeFileSync(
   join(dir, 'manifest.webmanifest'),
   JSON.stringify(
     {
-      name: 'Кошница',
-      short_name: 'Кошница',
+      name: 'Инфлаченко',
+      short_name: 'Инфлаченко',
       description: 'Къде е най-евтина твоята кошница тази седмица',
       lang: 'bg',
       start_url: `${b}/`,
@@ -47,7 +47,7 @@ const head = [
   '<meta name="apple-mobile-web-app-capable" content="yes">',
   '<meta name="mobile-web-app-capable" content="yes">',
   '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
-  '<meta name="apple-mobile-web-app-title" content="Кошница">',
+  '<meta name="apple-mobile-web-app-title" content="Инфлаченко">',
   '<meta name="description" content="Къде е най-евтина твоята кошница тази седмица">',
 ].join('\n    ');
 if (!html.includes('rel="manifest"')) html = html.replace('</head>', `    ${head}\n  </head>`);
