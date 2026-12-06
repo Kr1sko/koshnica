@@ -1,0 +1,48 @@
+# Проба: инсталира APK от Releases на емулатор, пуска го и записва лога (за сривове при старт).
+name: Проба на APK
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (празно = последния)"
+        required: false
+        default: ""
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ inputs.tag }}"
+          if [ -z "$tag" ]; then tag=$(gh release list -R "$GITHUB_REPOSITORY" --limit 1 --json tagName -q '.[0].tagName'); fi
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" -p koshnica.apk
+          ls -la koshnica.apk
+      - name: Емулатор
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install -r -g koshnica.apk
+            adb logcat -c
+            adb shell monkey -p bg.koshnica.app -c android.intent.category.LAUNCHER 1
+            sleep 40
+            adb shell pidof bg.koshnica.app && echo "РАБОТИ" || echo "НЕ РАБОТИ"
+            adb logcat -d > logcat.txt || true
+            grep -nE "FATAL|AndroidRuntime|ReactNativeJS|Exception|Error|bg.koshnica" logcat.txt | head -150 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logcat
+          path: logcat.txt
