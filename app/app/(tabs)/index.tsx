@@ -1,16 +1,60 @@
 import { router } from 'expo-router';
 import { Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
 
-import { Button, C, Card, ChainBadge, Empty, ICONS, ProductImage } from '@/components/ui';
-import { cardLabel } from '@/lib/chains';
+import { C, Card, ChainBadge, DiscountPill, Empty, Icon, ICONS, ProductImage } from '@/components/ui';
+import { cardLabel, chainLabel } from '@/lib/chains';
 import { eur } from '@/lib/deals';
 import { groupEmoji, GROUPS, type GroupId } from '@/lib/groups';
 import { useApp } from '@/lib/store';
 import { sizeLabel, unitLabel } from '@/lib/units';
 import type { BasketItem } from '@/lib/types';
 
+function Action({ title, icon, onPress }: { title: string; icon: { ios: string; android: string }; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.action, pressed && { opacity: 0.8 }]}>
+      <Icon name={icon} color={C.accent} size={22} />
+      <Text style={styles.actionText}>{title}</Text>
+    </Pressable>
+  );
+}
+
+/** Най-горе: къде е най-евтина цялата кошница тази седмица + бързо добавяне. */
+function Hero() {
+  const { basket, compare, deals } = useApp();
+  const best = compare.now.stores[0];
+  const usual = best ? compare.regular.stores.find((s) => s.chain === best.chain)?.full : undefined;
+  const saved = best && usual != null ? usual - best.full : 0;
+  return (
+    <View style={styles.hero}>
+      {basket.length && best ? (
+        <Pressable onPress={() => router.push('/stores')}>
+          <Text style={styles.heroLabel}>Тази седмица кошницата е най-евтина в</Text>
+          <View style={styles.heroRow}>
+            <ChainBadge chain={best.chain} />
+            <Text style={styles.heroPrice}>{eur(best.full)}</Text>
+          </View>
+          <Text style={styles.heroSub}>
+            {saved > 0.005 ? `спестяваш ${eur(saved)} от промоции · ` : ''}
+            {basket.length} {basket.length === 1 ? 'продукт' : 'продукта'}, {deals.now.byItem.size} в промоция ›
+          </Text>
+        </Pressable>
+      ) : (
+        <>
+          <Text style={styles.heroTitle}>Здравей! 👋</Text>
+          <Text style={styles.heroSub}>Добави нещата, които купуваш всеки месец, и ще ти кажа къде е най-евтино.</Text>
+        </>
+      )}
+      <View style={styles.actions}>
+        <Action title="Продукт" icon={ICONS.add} onPress={() => router.push({ pathname: '/item/[id]', params: { id: 'new' } })} />
+        <Action title="Списък" icon={ICONS.list} onPress={() => router.push('/bulk')} />
+        <Action title="Баркод" icon={ICONS.barcode} onPress={() => router.push('/scan')} />
+      </View>
+    </View>
+  );
+}
+
 export default function BasketScreen() {
-  const { basket, deals, compare, error, data, itemGroup, inbox, byKey, listLabel } = useApp();
+  const { basket, compare, error, data, itemGroup, inbox, byKey, listLabel } = useApp();
 
   const byGroup = new Map<GroupId, BasketItem[]>();
   for (const it of basket) {
@@ -19,47 +63,49 @@ export default function BasketScreen() {
   }
   const sections = GROUPS.filter((g) => byGroup.has(g.id)).map((g) => ({
     key: g.id,
-    title: `${g.emoji}  ${g.label}`,
+    emoji: g.emoji,
+    title: g.label,
     data: byGroup.get(g.id)!.sort((a, b) => a.title.localeCompare(b.title, 'bg')),
   }));
 
   return (
     <View style={styles.screen}>
-      {error && !data ? <Text style={styles.error}>{error}</Text> : null}
       <SectionList
         sections={sections}
         keyExtractor={(it) => it.id}
         stickySectionHeadersEnabled={false}
-        contentContainerStyle={{ paddingTop: 8, paddingBottom: 150 }}
+        contentContainerStyle={{ paddingBottom: 24 }}
         ListHeaderComponent={
-          basket.length || inbox.length ? (
-            <View>
-              {inbox.length ? (
-                <Pressable onPress={() => router.push({ pathname: '/bulk', params: { inbox: '1' } })}>
-                  <View style={styles.inbox}>
-                    <Text style={styles.inboxTitle}>
-                      📷 {inbox.length} {inbox.length === 1 ? 'продукт' : 'продукта'} от снимки
-                    </Text>
-                    <Text style={styles.inboxText}>Прегледай и добави в кошницата ›</Text>
-                  </View>
-                </Pressable>
-              ) : null}
-              {basket.length ? (
-                <Text style={styles.count}>
-                  {basket.length} {basket.length === 1 ? 'продукт' : 'продукта'} · {deals.now.byItem.size} в промоция
-                  тази седмица
-                </Text>
-              ) : null}
-            </View>
-          ) : undefined
+          <View>
+            <Hero />
+            {error && !data ? <Text style={styles.error}>{error}</Text> : null}
+            {inbox.length ? (
+              <Pressable onPress={() => router.push({ pathname: '/bulk', params: { inbox: '1' } })}>
+                <View style={styles.inbox}>
+                  <Text style={styles.inboxTitle}>
+                    📷 {inbox.length} {inbox.length === 1 ? 'продукт' : 'продукта'} от снимки
+                  </Text>
+                  <Text style={styles.inboxText}>Прегледай и добави в кошницата ›</Text>
+                </View>
+              </Pressable>
+            ) : null}
+          </View>
         }
         ListEmptyComponent={
           <Empty
             title="Кошницата е празна"
-            text="Добави нещата, които купуваш всеки месец. Най-бързо е с „Списък“: напиши или издиктувай всичко наведнъж, по едно на ред."
+            text="Най-бързо е със „Списък“: напиши или издиктувай всичко наведнъж, по едно на ред. Или сканирай баркода у дома."
           />
         }
-        renderSectionHeader={({ section }) => <Text style={styles.section}>{section.title}</Text>}
+        renderSectionHeader={({ section }) => (
+          <View style={styles.section}>
+            <View style={styles.sectionIcon}>
+              <Text style={{ fontSize: 15 }}>{section.emoji}</Text>
+            </View>
+            <Text style={styles.sectionTitle}>{section.title}</Text>
+            <Text style={styles.sectionCount}>{section.data.length}</Text>
+          </View>
+        )}
         renderItem={({ item }) => {
           // Най-евтиното място тази седмица (промоция или обичайна цена) и дали от понеделник става по-евтино.
           const now = compare.now.items.get(item.id)?.best;
@@ -70,76 +116,100 @@ export default function BasketScreen() {
             item.products.map((r) => byKey.get(`${r.c}|${r.k}`)?.img).find(Boolean) ??
             now?.product.img ??
             [...(compare.now.items.get(item.id)?.byChain.values() ?? [])].map((p) => p.product.img).find(Boolean);
+          const from = listLabel(item);
+          const detail = now
+            ? [
+                item.size && now.unit != null ? `${eur(now.unit)}/${unitLabel(item.size.u)}` : '',
+                !item.size && now.size && !now.size.loose ? sizeLabel(now.size) : '',
+                now.promo?.card ? `с ${cardLabel(now.promo.card)}` : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : '';
           return (
             <Pressable onPress={() => router.push({ pathname: '/item/[id]', params: { id: item.id } })}>
-              <Card style={{ paddingVertical: 12, flexDirection: 'row', gap: 12 }}>
-                <ProductImage uri={img} fallback={groupEmoji(itemGroup(item))} size={52} />
-                <View style={{ flex: 1 }}>
-                <View style={styles.row}>
-                  <Text style={styles.title}>{item.title}</Text>
-                  <Text style={styles.qty}>× {item.qty} / мес.</Text>
-                </View>
-                {listLabel(item) ? <Text style={styles.from}>👪 {listLabel(item)}</Text> : null}
-                {item.size ? <Text style={styles.noPromo}>{sizeLabel(item.size)}{item.flex !== false ? ' или подобна' : ''}</Text> : null}
-                {now ? (
-                  <View style={styles.promoRow}>
-                    <ChainBadge chain={now.product.c} small />
-                    <Text style={now.promo ? styles.promoText : styles.regularText}>
-                      {eur(now.cost)}
-                      {item.size && now.unit != null ? ` (${eur(now.unit)}/${unitLabel(item.size.u)})` : ''}
-                      {!item.size && now.size && !now.size.loose ? ` · ${sizeLabel(now.size)}` : ''}
-                      {now.promo ? ` −${now.promo.discount}%` : ''}
-                      {now.promo?.card ? ` с ${cardLabel(now.promo.card)}` : ''}
+              {({ pressed }) => (
+                <Card style={pressed ? { ...styles.row, opacity: 0.85 } : styles.row}>
+                  <ProductImage uri={img} fallback={groupEmoji(itemGroup(item))} size={64} />
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <Text style={styles.title} numberOfLines={2}>
+                      {item.title}
                     </Text>
+                    <Text style={styles.meta}>
+                      {item.size ? `${sizeLabel(item.size)}${item.flex !== false ? ' или подобна' : ''} · ` : ''}
+                      {item.qty}× на месец
+                    </Text>
+                    {from ? <Text style={styles.from}>👪 {from}</Text> : null}
+                    {now ? (
+                      <View style={styles.chainRow}>
+                        <ChainBadge chain={now.product.c} small />
+                        {detail ? (
+                          <Text style={styles.meta} numberOfLines={1}>
+                            {detail}
+                          </Text>
+                        ) : null}
+                      </View>
+                    ) : (
+                      <Text style={styles.meta}>{next ? '' : 'не го намирам в магазините в града'}</Text>
+                    )}
+                    {next && (!now || next.cost < now.cost - 0.005) ? (
+                      <Text style={styles.next}>
+                        от понеделник {eur(next.cost)}
+                        {next.product.c !== now?.product.c ? ` в ${chainLabel(next.product.c)}` : ''}
+                      </Text>
+                    ) : null}
                   </View>
-                ) : null}
-                {next && (!now || next.cost < now.cost - 0.005) ? (
-                  <View style={styles.promoRow}>
-                    <ChainBadge chain={next.product.c} small />
-                    <Text style={styles.nextText}>от понеделник {eur(next.cost)}</Text>
-                  </View>
-                ) : null}
-                {!now && !next ? <Text style={styles.noPromo}>не го намирам в магазините в града</Text> : null}
-                </View>
-              </Card>
+                  {now ? (
+                    <View style={styles.priceCol}>
+                      <Text style={[styles.price, now.promo && { color: C.promo }]}>{eur(now.cost)}</Text>
+                      {now.promo ? <DiscountPill pct={now.promo.discount} /> : null}
+                    </View>
+                  ) : null}
+                </Card>
+              )}
             </Pressable>
           );
         }}
       />
-      <View style={styles.fab}>
-        <View style={{ flex: 1 }}>
-          <Button title="Продукт" icon={ICONS.add} onPress={() => router.push({ pathname: '/item/[id]', params: { id: 'new' } })} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Button title="Списък" kind="secondary" icon={ICONS.list} onPress={() => router.push('/bulk')} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Button title="Баркод" kind="secondary" icon={ICONS.barcode} onPress={() => router.push('/scan')} />
-        </View>
-      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  from: { color: C.accent, fontSize: 12, fontWeight: '600' },
+  screen: { flex: 1, backgroundColor: C.bg },
+  hero: {
+    backgroundColor: C.accent, paddingHorizontal: 20, paddingTop: 6, paddingBottom: 18,
+    borderBottomLeftRadius: 24, borderBottomRightRadius: 24, marginBottom: 6, gap: 6,
+  },
+  heroTitle: { color: '#fff', fontSize: 22, fontWeight: '800' },
+  heroLabel: { color: 'rgba(255,255,255,0.85)', fontSize: 14 },
+  heroRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 4 },
+  heroPrice: { color: '#fff', fontSize: 32, fontWeight: '900' },
+  heroSub: { color: 'rgba(255,255,255,0.9)', fontSize: 13, lineHeight: 18 },
+  actions: { flexDirection: 'row', gap: 10, marginTop: 10 },
+  action: {
+    flex: 1, backgroundColor: '#fff', borderRadius: 14, paddingVertical: 10, alignItems: 'center', gap: 4,
+  },
+  actionText: { color: C.accent, fontWeight: '800', fontSize: 13 },
   inbox: {
-    marginHorizontal: 16, marginBottom: 8, padding: 12, borderRadius: 12,
+    marginHorizontal: 16, marginTop: 8, padding: 12, borderRadius: 14,
     backgroundColor: '#FFF7E0', borderWidth: 1, borderColor: '#F2D27A',
   },
   inboxTitle: { color: C.text, fontSize: 15, fontWeight: '700' },
   inboxText: { color: C.muted, fontSize: 13, marginTop: 2 },
-  screen: { flex: 1, backgroundColor: C.bg },
   error: { color: C.danger, padding: 16 },
-  count: { color: C.muted, fontSize: 13, marginHorizontal: 20, marginBottom: 4 },
-  regularText: { color: C.text, fontSize: 14, fontWeight: '600' },
-  section: { fontSize: 15, fontWeight: '800', color: C.text, marginHorizontal: 20, marginTop: 14, marginBottom: 8 },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 },
-  title: { fontSize: 16, fontWeight: '700', color: C.text, flexShrink: 1 },
-  qty: { fontSize: 12, color: C.muted },
-  promoRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
-  promoText: { color: C.promo, fontWeight: '700', flexShrink: 1 },
-  nextText: { color: C.accent, fontWeight: '600', flexShrink: 1 },
-  noPromo: { marginTop: 6, color: C.muted, fontSize: 13 },
-  fab: { position: 'absolute', left: 12, right: 12, bottom: 12, flexDirection: 'row', gap: 8 },
+  section: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 20, marginTop: 14, marginBottom: 8 },
+  sectionIcon: {
+    width: 28, height: 28, borderRadius: 14, backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center',
+  },
+  sectionTitle: { fontSize: 16, fontWeight: '800', color: C.text, flex: 1 },
+  sectionCount: { color: C.muted, fontWeight: '700' },
+  row: { flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 12 },
+  title: { fontSize: 15, fontWeight: '700', color: C.text },
+  meta: { fontSize: 12, color: C.muted, flexShrink: 1 },
+  from: { color: C.accent, fontSize: 12, fontWeight: '600' },
+  chainRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+  next: { color: C.accent, fontSize: 12, fontWeight: '700' },
+  priceCol: { alignItems: 'flex-end', gap: 4, minWidth: 64 },
+  price: { fontSize: 18, fontWeight: '900', color: C.text },
 });

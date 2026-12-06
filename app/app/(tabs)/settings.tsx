@@ -84,7 +84,7 @@ export default function SettingsScreen() {
                 <ChainBadge chain={c} />
                 <Text style={styles.muted}>
                   {m ? `${m.products} продукта` : '—'}
-                  {data?.brochures.chains[c]
+                  {data?.brochures.chains[c]?.offers
                     ? ` · брошура: ${data.brochures.chains[c].offers} оферти`
                     : c === 'fantastico'
                       ? ' · брошура: скоро'

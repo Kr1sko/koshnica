@@ -12,6 +12,13 @@ export default function TabLayout() {
     <Tabs
       screenOptions={{
         tabBarActiveTintColor: C.accent,
+        tabBarInactiveTintColor: C.muted,
+        tabBarStyle: { backgroundColor: '#fff', borderTopColor: C.line, height: 62, paddingTop: 6 },
+        tabBarLabelStyle: { fontSize: 11, fontWeight: '700' },
+        headerStyle: { backgroundColor: C.accent },
+        headerTintColor: '#fff',
+        headerTitleStyle: { fontWeight: '800', fontSize: 19 },
+        headerShadowVisible: false,
         // Disable the static render of the header on web
         // to prevent a hydration error in React Navigation.
         headerShown: useClientOnlyValue(false, true),

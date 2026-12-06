@@ -5,12 +5,13 @@ import { Image, Pressable, StyleSheet, Text, View, type ColorValue, type ViewSty
 import { CHAIN_STYLE } from '@/lib/chains';
 
 export const C = {
-  bg: '#F6F7F9',
+  bg: '#F2F5F4',
   card: '#FFFFFF',
   text: '#1B1F24',
   muted: '#6B7280',
   line: '#E5E7EB',
   accent: '#0E7C66',
+  accentDark: '#0A5E4E',
   accentSoft: '#E3F4EF',
   promo: '#D6336C',
   danger: '#C62828',
@@ -54,7 +55,7 @@ export function ChainBadge({ chain, small }: { chain: string; small?: boolean })
 /** Снимка на продукта; ако няма (или не се зареди) — иконата на раздела. */
 export function ProductImage({ uri, fallback, size = 44 }: { uri?: string; fallback?: string; size?: number }) {
   const [failed, setFailed] = useState(false);
-  const box = { width: size, height: size, borderRadius: 8 };
+  const box = { width: size, height: size, borderRadius: Math.round(size / 5) };
   if (!uri || failed) {
     return (
       <View style={[box, styles.imgEmpty]}>
@@ -70,6 +71,15 @@ export function ProductImage({ uri, fallback, size = 44 }: { uri?: string; fallb
       onError={() => setFailed(true)}
       accessibilityIgnoresInvertColors
     />
+  );
+}
+
+/** Червен етикет за отстъпка: „−27%“. */
+export function DiscountPill({ pct }: { pct: number }) {
+  return (
+    <View style={styles.pill}>
+      <Text style={styles.pillText}>−{pct}%</Text>
+    </View>
   );
 }
 
@@ -111,9 +121,11 @@ const styles = StyleSheet.create({
   badgeText: { fontWeight: '800', fontSize: 13 },
   badgeTextSmall: { fontSize: 11 },
   card: {
-    backgroundColor: C.card, borderRadius: 14, padding: 14, marginHorizontal: 16, marginBottom: 12,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: C.line,
+    backgroundColor: C.card, borderRadius: 16, padding: 14, marginHorizontal: 16, marginBottom: 10,
+    boxShadow: '0px 1px 3px rgba(16, 40, 32, 0.08), 0px 4px 12px rgba(16, 40, 32, 0.04)',
   },
+  pill: { backgroundColor: C.promo, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 2, alignSelf: 'flex-end' },
+  pillText: { color: '#fff', fontWeight: '800', fontSize: 12 },
   btn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
     paddingVertical: 12, paddingHorizontal: 16, borderRadius: 12,
