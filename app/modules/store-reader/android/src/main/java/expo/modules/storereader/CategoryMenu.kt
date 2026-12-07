@@ -37,6 +37,8 @@ object CategoryMenu {
     /** Надписите без цифрите — за да се познае, че екранът се е сменил. */
     val sig: Set<String>,
     val tab: Tile?,
+    /** За дневника: надписите, които не са приети за категории. */
+    val others: List<String>,
   )
 
   private class Entry(val text: String, val node: AccessibilityNodeInfo, val box: Rect, val order: Int) {
@@ -47,15 +49,16 @@ object CategoryMenu {
   fun look(root: AccessibilityNodeInfo, screenHeight: Int, learned: Set<String>): Look {
     val all = ArrayList<Entry>()
     var nodes = 0
-    fun visit(n: AccessibilityNodeInfo, depth: Int) {
+    // Дали е на екрана смятаме сами: за Android надпис зад нашата лента може да е „невидим“, а последният ред на менюто е точно там.
+    fun visit(n: AccessibilityNodeInfo, depth: Int, clip: Rect) {
       if (++nodes > MAX_NODES || depth > 60 || n.isPassword || n.isEditable) return
       val s = (n.text?.toString()?.trim()).orEmpty().ifEmpty { n.contentDescription?.toString()?.trim().orEmpty() }
-      if (s.isNotEmpty() && n.isVisibleToUser) {
-        all.add(Entry(s, n, Rect().also { n.getBoundsInScreen(it) }, all.size))
-      }
-      for (i in 0 until n.childCount) n.getChild(i)?.let { visit(it, depth + 1) }
+      val box = Rect().also { n.getBoundsInScreen(it) }
+      if (s.isNotEmpty() && !box.isEmpty && Rect.intersects(box, clip)) all.add(Entry(s, n, box, all.size))
+      val inner = if (n.isScrollable) Rect(clip).also { if (!it.intersect(box)) it.setEmpty() } else clip
+      for (i in 0 until n.childCount) n.getChild(i)?.let { visit(it, depth + 1, inner) }
     }
-    visit(root, 0)
+    visit(root, 0, Rect().also { root.getBoundsInScreen(it) })
 
     val known = all.filter { it.key in KNOWN || it.key in learned }
     val last = known.maxOfOrNull { it.order } ?: -1
@@ -64,7 +67,12 @@ object CategoryMenu {
     val isMenu = !priced && known.distinctBy { it.key }.size >= MIN_KNOWN
     val tab = all.lastOrNull { it.key == TAB && it.box.centerY() > screenHeight * 0.75 }
       ?.let { Tile(it.text, it.box, clickable(it.node, screenHeight)) }
-    return Look(if (isMenu) tiles(all, known, screenHeight) else null, priced, all.map { it.key }.toSet(), tab)
+    val tiles = if (isMenu) tiles(all, known, screenHeight) else null
+    val taken = tiles.orEmpty().map { it.key }.toSet()
+    val others = all.filter { it.key !in taken }.map { e ->
+      "${e.text.take(30)}@${e.box.left},${e.box.top} ${clickable(e.node, screenHeight)?.let { width(it) }}"
+    }
+    return Look(tiles, priced, all.map { it.key }.toSet(), tab, others)
   }
 
   /** Познатите категории и съседите им със същата форма и подравняване. */

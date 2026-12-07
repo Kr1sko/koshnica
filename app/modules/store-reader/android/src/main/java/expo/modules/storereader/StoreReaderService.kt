@@ -221,6 +221,8 @@ class StoreReaderService : AccessibilityService() {
   // ------------------------------------------------------------ категориите на Ф Клуб
 
   private fun look(): CategoryMenu.Look? {
+    // Android пази копие на екрана и след превъртане то може да е старо.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) clearCache()
     val root = rootInActiveWindow ?: return null
     if (root.packageName?.toString() != ReaderSession.pkg) return null
     return CategoryMenu.look(root, resources.displayMetrics.heightPixels, ReaderSession.menu)
@@ -265,7 +267,8 @@ class StoreReaderService : AccessibilityService() {
 
   /** Отваря първата непрочетена категория; ако всички на екрана са прочетени, превърта менюто. */
   private fun scanMenu() {
-    val tiles = look()?.tiles ?: return goToMenu()
+    val seen = look()
+    val tiles = seen?.tiles ?: return goToMenu()
     if (ReaderSession.menu.isEmpty()) capture()
     ReaderSession.menu.addAll(tiles.map { it.key })
     tiles.firstOrNull { it.key !in ReaderSession.visited }?.let { return open(it, byTouch = it.clickable == null) }
@@ -273,6 +276,7 @@ class StoreReaderService : AccessibilityService() {
     menuQuiet = if (sig == menuSig) menuQuiet + 1 else 0
     menuSig = sig
     if (menuQuiet >= 2) {
+      Log.i(TAG, "край на менюто: ${tiles.map { it.label }}; други: ${seen.others}")
       ReaderSession.complete = true
       ReaderSession.walked = true
       return finishReading()
