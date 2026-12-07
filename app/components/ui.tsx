@@ -4,6 +4,7 @@ import { Image, Pressable, StyleSheet, Text, View, type ColorValue, type ViewSty
 
 import { CHAIN_STYLE } from '@/lib/chains';
 import type { PromoTruth } from '@/lib/history';
+import type { LastPrice } from '@/lib/types';
 
 export const C = {
   bg: '#F2F5F4',
@@ -116,6 +117,25 @@ export function Empty({ title, text }: { title: string; text?: string }) {
 }
 
 const money = (v: number) => `€${v.toFixed(2)}`;
+
+/** Жълто: цена, която магазинът не е потвърдил тази седмица (последната известна от брошура). */
+export const STALE = { bg: '#FFE98A', fg: '#5C4400' };
+export const staleStyle = { backgroundColor: STALE.bg, color: STALE.fg, borderRadius: 4, paddingHorizontal: 4, overflow: 'hidden' as const };
+
+const ddmm = (iso?: string) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}` : '');
+
+export function staleText(st: LastPrice): string {
+  const until = st.date ? ` (брошура до ${ddmm(st.date)})` : '';
+  return st.kind === 'regular'
+    ? `последна обявена цена${until} — сега не е потвърдена`
+    : `последна промо цена${st.card ? ' с карта' : ''}${until}; обичайната не е обявена — сега не е потвърдена`;
+}
+
+/** Бележка под непотвърдена цена. */
+export function StaleNote({ stale }: { stale?: LastPrice | null }) {
+  if (!stale) return null;
+  return <Text style={[styles.truth, staleStyle, { alignSelf: 'flex-start' }]}>⚠ {staleText(stale)}</Text>;
+}
 
 /** Истинска ли е промоцията (спрямо цените за 3 месеца) и дали да се заредиш. */
 export function TruthNote({ truth, stock }: { truth?: PromoTruth | null; stock?: boolean }) {

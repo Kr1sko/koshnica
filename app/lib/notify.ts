@@ -119,6 +119,7 @@ export function analyze(data: DataBundle, basket: BasketItem[], settings: Settin
     data.catalog.filter((p) => chainsHere.has(p.c)),
     data.brochures.offers.filter((o) => chainsHere.has(o.c)),
     data.images,
+    (data.last ?? []).filter((l) => chainsHere.has(l.c)),
   );
   const byKey = new Map(index.map((p) => [`${p.c}|${p.k}`, p]));
   const productsByItem = new Map(basket.map((it) => [it.id, productsForItem(it, byKey, index)]));

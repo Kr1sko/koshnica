@@ -62,7 +62,7 @@ jobs:
         run: |
           SITE="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
           mkdir -p data/v1
-          for f in images-own.json images-miss.json images-meta.json brochures.json shops-ebag.json history.json; do
+          for f in images-own.json images-miss.json images-meta.json brochures.json last.json shops-ebag.json history.json; do
             curl -fsSL "$SITE/v1/$f" -o "data/v1/$f" || rm -f "data/v1/$f"
           done
           # Вчерашните онлайн каталози — ако днес някой магазин не отговори.

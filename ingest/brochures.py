@@ -34,7 +34,7 @@ import re
 import sys
 import time
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36"
@@ -284,6 +284,56 @@ READERS = {
 }
 
 
+LAST_KEEP_DAYS = 400
+
+
+def update_last(path: Path, offers: list[dict], today: str) -> None:
+    """Архив „последна известна цена“: всеки продукт, който някога е бил в брошура, остава в базата.
+
+    Когато офертата изтече, магазинът не е длъжен да казва цената (КЗП обхваща само основните
+    храни). Тогава знаем само последната промоционална цена и обичайната, ако търговецът я е
+    посочил в брошурата. Приложението ги показва в жълто като непотвърдени.
+
+      last.json: {"generated": "...", "items": [
+        {"c", "k", "t", "u", "cat",           # снимката е в images.json
+         "p", "card", "cp",       # последната промоционална цена (за всички / с карта)
+         "from", "to",            # кога важеше тази оферта
+         "op", "opTo",            # последната обявена обичайна цена и до кога важеше офертата, в която е казана
+         "seen"}]}                # последният ден, в който продуктът е бил в брошура
+    """
+    items: dict[str, dict] = {}
+    if path.exists():
+        try:
+            for it in json.loads(path.read_text(encoding="utf-8")).get("items", []):
+                items[f"{it['c']}|{it['k']}"] = it
+        except Exception as e:
+            print(f"  last.json: не се чете ({e}); започвам наново", file=sys.stderr)
+    before = len(items)
+    # Офертата с най-късен край печели (следващата седмица е по-нова от текущата).
+    for o in sorted(offers, key=lambda o: (o.get("to") or "", o.get("from") or "")):
+        if not o.get("k") or (o.get("p") is None and o.get("cp") is None):
+            continue
+        key = f"{o['c']}|{o['k']}"
+        prev = items.get(key, {})
+        it = {
+            "c": o["c"], "k": o["k"], "t": o["t"], "u": o.get("u") or "", "cat": o.get("cat") or prev.get("cat") or "",
+            "p": o.get("p"), "card": o.get("card"), "cp": o.get("cp"),
+            "from": o.get("from"), "to": o.get("to"),
+            "op": prev.get("op"), "opTo": prev.get("opTo"), "seen": today,
+        }
+        if o.get("op") is not None:
+            it["op"], it["opTo"] = o["op"], o.get("to")
+        items[key] = {k: v for k, v in it.items() if v not in (None, "")}
+    cutoff = (datetime.now() - timedelta(days=LAST_KEEP_DAYS)).strftime("%Y-%m-%d")
+    out = [it for it in items.values() if (it.get("to") or it.get("seen") or "") >= cutoff]
+    out.sort(key=lambda it: (it["c"], it["k"]))
+    path.write_text(json.dumps({
+        "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "items": out,
+    }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    expired = sum(1 for it in out if (it.get("to") or "") < today)
+    print(f"Последни цени: {len(out)} продукта (+{len(out) - before}), от тях с изтекла оферта {expired} -> {path}")
+
+
 def main():
     here = Path(__file__).resolve().parent
     ap = argparse.ArgumentParser()
@@ -322,6 +372,9 @@ def main():
         "chains": chains, "offers": offers,
     }, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"Готово: {len(offers)} оферти -> {args.out} ({args.out.stat().st_size/1024:.0f} KB)")
+
+    # И вчерашните оферти: изтеклата вчера също трябва да остане в архива.
+    update_last(args.out.parent / "last.json", prev.get("offers", []) + offers, today)
 
     # Архив със снимки: всеки продукт, който някога е бил в брошура, пази снимката си. Расте всяка седмица.
     # Собствените снимки са в images-own.json; images.py после прави images.json (+ снимки от друга верига).

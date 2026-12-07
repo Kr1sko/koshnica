@@ -87,6 +87,40 @@ export type Brochures = {
   offers: BrochureOffer[];
 };
 
+/**
+ * Продукт, който някога е бил в брошура (last.json). Когато офертата изтече, магазинът не е длъжен
+ * да казва цената му (КЗП обхваща само основните храни) — знаем само последната.
+ */
+export type LastSeen = {
+  c: ChainId;
+  k: string;
+  t: string;
+  u: string;
+  cat?: string;
+  p?: number; // последната промоционална цена за всички
+  card?: CardId;
+  cp?: number; // последната цена с карта
+  from?: string;
+  to?: string; // до кога важеше последната оферта
+  op?: number; // последната обичайна цена, ако търговецът я е обявил
+  opTo?: string; // до кога важеше офертата, в която е обявена
+  seen?: string;
+};
+
+/** Последната известна цена — непотвърдена, показва се в жълто. */
+export type LastPrice = {
+  price: number;
+  kind: 'regular' | 'promo'; // обичайната от брошурата или (ако не е казана) промоционалната
+  date?: string; // до кога важеше офертата
+  card?: boolean;
+};
+
+export function lastPriceOf(l: LastSeen): LastPrice | undefined {
+  if (l.op != null) return { price: l.op, kind: 'regular', date: l.opTo ?? l.to };
+  const p = l.p ?? l.cp;
+  return p != null ? { price: p, kind: 'promo', date: l.to, card: l.p == null } : undefined;
+}
+
 /** Нещо, което потребителят купува всеки месец. */
 export type BasketItem = {
   id: string;

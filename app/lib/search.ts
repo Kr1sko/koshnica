@@ -1,5 +1,5 @@
 import { groupFromKzp, groupFromText, type GroupId } from './groups';
-import type { BrochureOffer, CatalogItem } from './types';
+import { lastPriceOf, type BrochureOffer, type CatalogItem, type LastPrice, type LastSeen } from './types';
 import { parseSize, type Size } from './units';
 
 // Веригите пишат имената различно: главни букви, съкращения, латиница/кирилица.
@@ -61,9 +61,11 @@ export type IndexedItem = CatalogItem & {
   ph: string; // фонетичен вариант на името (думи, разделени с интервал)
   phWords: string[];
   grp: GroupId;
-  src: 'kzp' | 'brochure';
+  src: 'kzp' | 'brochure' | 'last'; // last — бил е в брошура, сега няма оферта
   size: Size | null; // грамаж, разчетен от името (или от брошурата)
   img?: string; // снимка, ако има (от брошурите)
+  /** Последната цена от брошура — ползва се само ако няма потвърдена (жълто, „непотвърдена“). */
+  last?: LastPrice;
 };
 
 function withText<T extends CatalogItem>(it: T, n: string) {
@@ -78,7 +80,7 @@ function withText<T extends CatalogItem>(it: T, n: string) {
  * kolkostruva не покрива (тя е само ~100 основни категории).
  */
 export function indexCatalog(
-  items: CatalogItem[], brochures: BrochureOffer[] = [], images: Record<string, string> = {},
+  items: CatalogItem[], brochures: BrochureOffer[] = [], images: Record<string, string> = {}, last: LastSeen[] = [],
 ): IndexedItem[] {
   // Разделът по категорията на магазина: категориите са ~2000, продуктите — 70 000.
   const byCat = new Map<string, GroupId>();
@@ -108,9 +110,30 @@ export function indexCatalog(
     seen.add(key);
     const n = o.u && !/кг|бр\.?$/.test(o.u) ? `${o.t} ${o.u}` : o.t;
     const base: CatalogItem = { c: o.c, k: o.k, n, g: 0, p: o.op ?? o.p ?? o.cp ?? 0 };
-    out.push({
+    const it: IndexedItem = {
       ...withText(base, n), grp: groupFromText(o.cat, o.t), src: 'brochure', size: parseSize(o.u) ?? parseSize(o.t),
       img: o.img ?? images[key],
+    };
+    out.push(it);
+    byKey.set(key, it);
+  }
+  // Продуктите, които са били в брошура: остават в търсенето и кошницата с последната си цена.
+  for (const l of last) {
+    const key = `${l.c}|${l.k}`;
+    const lp = lastPriceOf(l);
+    if (!lp) continue;
+    const known = byKey.get(key);
+    if (known) {
+      known.last = lp;
+      continue;
+    }
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const n = l.u && !/кг|бр\.?$/.test(l.u) ? `${l.t} ${l.u}` : l.t;
+    const base: CatalogItem = { c: l.c, k: l.k, n, g: 0, p: lp.price };
+    out.push({
+      ...withText(base, n), grp: groupFromText(l.cat ?? '', l.t), src: 'last', size: parseSize(l.u) ?? parseSize(l.t),
+      img: images[key], last: lp,
     });
   }
   return out;

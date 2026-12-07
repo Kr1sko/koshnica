@@ -56,6 +56,7 @@ export function cardAdvice(inp: AdviceInput): CardAdvice[] {
         data.catalog.filter((p) => p.c === extra),
         data.brochures.offers.filter((o) => o.c === extra),
         data.images,
+        (data.last ?? []).filter((l) => l.c === extra),
       );
       index = [...index, ...more];
       byKey = new Map(byKey);

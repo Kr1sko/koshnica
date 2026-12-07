@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { C, Card, ChainBadge, Empty, ProductImage } from '@/components/ui';
+import { C, Card, ChainBadge, Empty, ProductImage, StaleNote, staleStyle } from '@/components/ui';
 import { groupEmoji } from '@/lib/groups';
 import { CHAIN_NOTE, chainLabel } from '@/lib/chains';
 import { twoStorePlan, type TwoStorePlan } from '@/lib/advice';
@@ -27,7 +27,7 @@ function StoreCard({ s, cheapest, open, onToggle, count, regular }: {
           <ChainBadge chain={s.chain} />
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={[styles.total, cheapest && { color: C.accent }]}>
-              {s.approx ? '≈ ' : ''}
+              {s.approx || s.stale ? '≈ ' : ''}
               {eur(s.full)}
             </Text>
             {regular != null && regular - s.full > 0.005 ? (
@@ -42,6 +42,11 @@ function StoreCard({ s, cheapest, open, onToggle, count, regular }: {
           {s.missing.length === 0 ? `всички ${count} продукта` : `${s.lines.length} от ${count} продукта`}
           {promos ? ` · ${promos} в промоция` : ''}
         </Text>
+        {s.stale ? (
+          <Text style={[styles.meta, staleStyle, { alignSelf: 'flex-start', marginTop: 2 }]}>
+            ⚠ {s.stale === 1 ? '1 цена не е потвърдена' : `${s.stale} цени не са потвърдени`} — последни от брошура
+          </Text>
+        ) : null}
         {s.elsewhere.length > 0 ? (
           <Text style={styles.missing} numberOfLines={open ? undefined : 2}>
             {eur(s.total)} тук + {eur(s.full - s.total)} другаде:{' '}
@@ -67,9 +72,12 @@ function StoreCard({ s, cheapest, open, onToggle, count, regular }: {
                     {item.size && point.unit != null ? ` · ${eur(point.unit)}/${unitLabel(item.size.u)}` : ''}
                     {point.approx ? ' · грамажът не е посочен' : ''}
                   </Text>
+                  <StaleNote stale={point.stale} />
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={[styles.cost, point.promo && { color: C.promo }]}>{eur(point.cost)}</Text>
+                  <Text style={[styles.cost, point.promo && { color: C.promo }, point.stale && staleStyle]}>
+                    {eur(point.cost)}
+                  </Text>
                   <Text style={styles.meta}>
                     {item.size ? sizeLabel({ ...item.size, q: item.size.q * item.qty }) : `× ${item.qty}`}
                   </Text>
@@ -118,7 +126,9 @@ function PlanCard({ plan }: { plan: TwoStorePlan }) {
                   <Text style={[styles.prod, { flex: 1 }]} numberOfLines={1}>
                     {item.title}
                   </Text>
-                  <Text style={[styles.meta, point.promo && { color: C.promo }]}>{eur(point.cost)}</Text>
+                  <Text style={[styles.meta, point.promo && { color: C.promo }, point.stale && staleStyle]}>
+                    {eur(point.cost)}
+                  </Text>
                 </View>
               ))}
             </View>
@@ -132,7 +142,7 @@ function PlanCard({ plan }: { plan: TwoStorePlan }) {
               <Text style={[styles.prod, { flex: 1 }]} numberOfLines={1}>
                 {item.title} · {chainLabel(point.product.c)}
               </Text>
-              <Text style={styles.meta}>{eur(point.cost)}</Text>
+              <Text style={[styles.meta, point.stale && staleStyle]}>{eur(point.cost)}</Text>
             </View>
           ))}
         </View>
@@ -175,9 +185,13 @@ function ByItem({ cmp }: { cmp: BasketCompare }) {
                         {pt.unit != null && pt.size && !pt.size.loose ? ` · ${eur(pt.unit)}/${unitLabel(pt.size.u)}` : ''}
                         {pt.approx ? ' · грамажът не е посочен' : ''}
                       </Text>
+                      <StaleNote stale={pt.stale} />
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={[styles.cost, i === 0 && { color: C.accent }, pt.promo && { color: C.promo }]}>
+                      <Text
+                        style={[
+                          styles.cost, i === 0 && { color: C.accent }, pt.promo && { color: C.promo }, pt.stale && staleStyle,
+                        ]}>
                         {eur(pt.cost)}
                       </Text>
                       {pt.promo ? <Text style={styles.pct}>−{pt.promo.discount}%</Text> : null}

@@ -3,7 +3,7 @@ import Constants from 'expo-constants';
 import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
-import type { Brochures, CatalogItem, City, CityPrice, Meta, Promo } from './types';
+import type { Brochures, CatalogItem, City, CityPrice, LastSeen, Meta, Promo } from './types';
 import type { Stats } from './history';
 
 /**
@@ -36,6 +36,7 @@ const K = {
   inbox: 'data:inbox',
   images: 'data:images',
   stats: 'data:stats',
+  last: 'data:last',
 };
 
 const EMPTY_BROCHURES: Brochures = { generated: '', chains: {}, offers: [] };
@@ -92,6 +93,7 @@ export type DataBundle = {
   inbox: InboxItem[]; // продукти, прочетени от снимки (виж inbox.json)
   images: Record<string, string>; // снимка по refKey (images.json, от брошурите)
   stats: Stats; // средни цени за 3 месеца по refKey (stats.json)
+  last: LastSeen[]; // последните известни цени на продуктите от брошурите (last.json)
   offline: boolean; // true, ако са от кеша, защото мрежата не отговори
 };
 
@@ -120,7 +122,8 @@ export async function loadData(city: string): Promise<DataBundle> {
       meta: cm, cities: cc.value, catalog: cat.value, prices, promos: promosOf(prices),
       brochures: br, inbox: (await readCache<InboxItem[]>(K.inbox)) ?? [],
       images: (await readCache<Record<string, string>>(K.images)) ?? {},
-      stats: (await readCache<Cached<Stats>>(K.stats))?.value ?? {}, offline: true,
+      stats: (await readCache<Cached<Stats>>(K.stats))?.value ?? {},
+      last: (await readCache<Cached<{ items: LastSeen[] }>>(K.last))?.value?.items ?? [], offline: true,
     };
   }
 
@@ -138,7 +141,7 @@ export async function loadData(city: string): Promise<DataBundle> {
     }
   };
 
-  const [cities, catalog, cityPrices, online, shops, brochures, inbox, images, stats] = await Promise.all([
+  const [cities, catalog, cityPrices, online, shops, brochures, inbox, images, stats, last] = await Promise.all([
     cached<City[]>(K.cities, 'cities.json'),
     cached<CatalogItem[]>(K.catalog, 'catalog.json'),
     cached<CityPrice[]>(K.prices(city), `prices/${city}.json`, []),
@@ -150,10 +153,12 @@ export async function loadData(city: string): Promise<DataBundle> {
     fetchOrCache<Record<string, string>>(K.images, 'images.json', {}),
     // Историята на цените: дали промоцията е истинска и кога да се заредиш (още я няма — празно).
     cached<Stats>(K.stats, 'stats.json', {}),
+    // Всеки продукт, който някога е бил в брошура, остава — с последната си цена (непотвърдена).
+    cached<{ items: LastSeen[] }>(K.last, 'last.json', { items: [] }).then((x) => x.items ?? []),
   ]);
   await writeCache(K.meta, meta);
   const prices = [...shops, ...cityPrices, ...online];
-  return { meta, cities, catalog, prices, promos: promosOf(prices), brochures, inbox, images, stats, offline: false };
+  return { meta, cities, catalog, prices, promos: promosOf(prices), brochures, inbox, images, stats, last, offline: false };
 }
 
 /** Винаги от сървъра (сменя се често), а без връзка — последното запазено. */

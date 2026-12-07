@@ -2,7 +2,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
-import { Button, C, ChainBadge, Icon, ICONS, ProductImage, TruthNote } from '@/components/ui';
+import { Button, C, ChainBadge, Icon, ICONS, ProductImage, StaleNote, staleStyle, TruthNote } from '@/components/ui';
 import { chainLabel } from '@/lib/chains';
 import { compareBasket, type PricePoint } from '@/lib/compare';
 import { eur, productsForItem, typicalSize } from '@/lib/deals';
@@ -79,7 +79,9 @@ export default function ItemScreen() {
     if (!draft.products.length && !draft.keywords.trim()) return [] as PricePoint[];
     const products = new Map([[draft.id, productsForItem(draft, byKey, index)]]);
     const cmp = compareBasket([draft], products, regular, deals.best.now, chainsHere);
-    return [...(cmp.items.get(draft.id)?.byChain.values() ?? [])].sort((a, b) => Number(a.approx) - Number(b.approx) || a.cost - b.cost);
+    return [...(cmp.items.get(draft.id)?.byChain.values() ?? [])].sort(
+      (a, b) => Number(!!a.stale) - Number(!!b.stale) || Number(a.approx) - Number(b.approx) || a.cost - b.cost,
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft.products.length, selected, draft.keywords, size?.q, size?.u, flex, qty, byKey, index, regular, deals, chainsHere]);
 
@@ -161,7 +163,13 @@ export default function ItemScreen() {
           <Text style={[styles.prodName, !fits && { color: C.muted }]}>{p.n}</Text>
           <View style={styles.prodMeta}>
             <ChainBadge chain={p.c} small />
-            <Text style={styles.price}>~{eur(p.p)}</Text>
+            {p.src === 'last' && p.last ? (
+              <Text style={[styles.price, staleStyle]}>
+                последно {eur(p.last.price)}{p.last.kind === 'promo' ? ' (промо)' : ''}
+              </Text>
+            ) : (
+              <Text style={styles.price}>~{eur(p.p)}</Text>
+            )}
             {per != null ? <Text style={styles.price}>{eur(per)}/{unitLabel(p.size!.u)}</Text> : null}
             {!fits ? <Text style={styles.price}>друга разфасовка</Text> : null}
             {promo ? (
@@ -170,6 +178,7 @@ export default function ItemScreen() {
               </Text>
             ) : null}
             {p.src === 'brochure' ? <Text style={styles.price}>от брошура</Text> : null}
+            {p.src === 'last' ? <Text style={styles.price}>бил в брошура, сега без обявена цена</Text> : null}
           </View>
         </View>
       </Pressable>
@@ -223,6 +232,7 @@ export default function ItemScreen() {
                       {pt.promo ? ` · промоция −${pt.promo.discount}%${pt.promo.card ? ' с карта' : ''}` : ''}
                       {pt.approx ? ' · грамажът не е посочен, сметнат като търсения' : ''}
                     </Text>
+                    <StaleNote stale={pt.stale} />
                     {pt.promo ? (
                       <TruthNote
                         truth={pt.promo.truth}
@@ -231,7 +241,7 @@ export default function ItemScreen() {
                     ) : null}
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={[styles.whereCost, pt.promo && { color: C.promo }]}>{eur(pt.cost)}</Text>
+                    <Text style={[styles.whereCost, pt.promo && { color: C.promo }, pt.stale && staleStyle]}>{eur(pt.cost)}</Text>
                     <Text style={styles.price}>{size ? `за ${sizeLabel({ ...size, q: size.q * qty })}` : `× ${qty}`}</Text>
                   </View>
                 </View>

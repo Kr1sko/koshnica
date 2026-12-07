@@ -337,6 +337,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             data.catalog.filter((p) => chainsHere.has(p.c)),
             data.brochures.offers.filter((o) => chainsHere.has(o.c)),
             data.images,
+            (data.last ?? []).filter((l) => chainsHere.has(l.c)),
           )
         : [],
     [data, chainsHere],

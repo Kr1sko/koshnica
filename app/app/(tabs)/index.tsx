@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
 
-import { C, Card, ChainBadge, DiscountPill, Empty, Icon, ICONS, ProductImage } from '@/components/ui';
+import { C, Card, ChainBadge, DiscountPill, Empty, Icon, ICONS, ProductImage, staleStyle } from '@/components/ui';
 import { cardLabel, chainLabel } from '@/lib/chains';
 import { eur } from '@/lib/deals';
 import { groupEmoji, GROUPS, type GroupId } from '@/lib/groups';
@@ -32,7 +32,7 @@ function Hero() {
           <Text style={styles.heroLabel}>Тази седмица кошницата е най-евтина в</Text>
           <View style={styles.heroRow}>
             <ChainBadge chain={best.chain} />
-            <Text style={styles.heroPrice}>{eur(best.full)}</Text>
+            <Text style={styles.heroPrice}>{best.stale || best.approx ? "≈ " : ""}{eur(best.full)}</Text>
           </View>
           <Text style={styles.heroSub}>
             {saved > 0.005 ? `спестяваш ${eur(saved)} от промоции · ` : ''}
@@ -123,6 +123,7 @@ export default function BasketScreen() {
                 item.size && now.unit != null ? `${eur(now.unit)}/${unitLabel(item.size.u)}` : '',
                 !item.size && now.size && !now.size.loose ? sizeLabel(now.size) : '',
                 now.promo?.card ? `с ${cardLabel(now.promo.card)}` : '',
+                now.stale ? 'последна цена, непотвърдена' : '',
               ]
                 .filter(Boolean)
                 .join(' · ')
@@ -167,7 +168,10 @@ export default function BasketScreen() {
                   </View>
                   {now ? (
                     <View style={styles.priceCol}>
-                      <Text style={[styles.price, now.promo && { color: C.promo }]}>{eur(now.cost)}</Text>
+                      <Text style={[styles.price, now.promo && { color: C.promo }, now.stale && staleStyle]}>
+                        {now.stale ? '≈ ' : ''}
+                        {eur(now.cost)}
+                      </Text>
                       {now.promo && now.promo.truth?.verdict !== 'fake' ? (
                         <DiscountPill pct={now.promo.truth ? now.promo.truth.real : now.promo.discount} />
                       ) : null}
