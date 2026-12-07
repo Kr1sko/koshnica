@@ -424,6 +424,7 @@ class StoreReaderService : AccessibilityService() {
     val tree = walk(root, texts, 0)
     tops.values.removeAll { it == Int.MIN_VALUE }
     if (tree == null) return 0
+    category?.let { tree.put("k", it.label) }
     return ReaderSession.add(tree, texts)
   }
 

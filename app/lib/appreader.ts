@@ -12,6 +12,7 @@ export type ScreenNode = {
   t?: string;
   d?: string;
   s?: 1; // превърта се
+  k?: string; // само най-горе: от коя категория е екранът
   c?: ScreenNode[];
 };
 export type ReadResult = {
@@ -289,11 +290,35 @@ function readCard(card: Card, now: Date): ReadOffer | null {
   return { t, u, price, old, pct, ...dates };
 }
 
+/**
+ * При обхождане на категории: маха заглавието на категорията и надписите, които стоят на едно и също място в много
+ * категории (име на приложението, меню). Иначе в категория с един продукт те изглеждат като част от името му.
+ */
+function withoutChrome(screens: ScreenNode[], now: Date): ScreenNode[] {
+  const where = new Map<string, Set<string>>();
+  const id = (text: string, n: ScreenNode) => `${text}@${n.b[0]},${n.b[1]}`;
+  const cats = new Set(screens.flatMap((s) => (s.k ? [s.k] : [])));
+  const scan = (n: ScreenNode, k: string) => {
+    for (const x of [n.t, n.d]) {
+      // Само имена: „-25%“ и „Валидна до…“ също се повтарят на едно място, но са част от офертата.
+      if (x && isName(x, now)) where.set(id(x, n), (where.get(id(x, n)) ?? new Set()).add(k));
+    }
+    n.c?.forEach((c) => scan(c, k));
+  };
+  for (const s of screens) if (s.k) scan(s, s.k);
+  const limit = Math.max(3, cats.size / 2);
+  const strip = (n: ScreenNode, k: string): ScreenNode => {
+    const keep = (x?: string) => (x && (x.trim() === k.trim() || (where.get(id(x, n))?.size ?? 0) >= limit) ? undefined : x);
+    return { ...n, t: keep(n.t), d: keep(n.d), c: n.c?.map((c) => strip(c, k)) };
+  };
+  return screens.map((s) => (s.k ? strip(s, s.k) : s));
+}
+
 /** Всички оферти от едно четене, без повторенията от застъпващите се екрани. */
 export function parseRead(r: ReadResult): ReadOffer[] {
   const now = new Date(r.at);
   const best = new Map<string, { o: ReadOffer; n: number }>();
-  for (const screen of r.screens) {
+  for (const screen of withoutChrome(r.screens, now)) {
     for (const card of findCards(screen, now)) {
       const o = readCard(card, now);
       if (!o) continue;
