@@ -113,4 +113,8 @@ if missing or wrong or extra:
     sys.exit(1)
 if log(r"ЗАБРАНЕНО.*"):
     sys.exit("Четецът е натиснал нещо извън категориите")
+prefs = adb("shell", "grep", "-rl", "apps-reminder-0-bg.koshnica.testshop", f"/data/data/{APP}/", check=False)
+print("насрочено напомняне:", prefs.strip() or "НЯМА")
+if not prefs.strip():
+    sys.exit("Напомнянето „Обнови“ не е насрочено")
 print("ЧЕТЕЦЪТ РАБОТИ")

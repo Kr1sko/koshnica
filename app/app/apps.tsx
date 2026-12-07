@@ -6,6 +6,7 @@ import { Button, C, Card, ChainBadge, ICONS } from '@/components/ui';
 import {
   forgetApp, importPending, loadStore, readerSupported, sampleText, storeApps, type AppInfo, type ImportResult, type StoreApp,
 } from '@/lib/appsync';
+import { nextUpdate } from '@/lib/appdue';
 import { eur } from '@/lib/deals';
 import { remindApps } from '@/lib/notify';
 import { useApp } from '@/lib/store';
@@ -19,7 +20,7 @@ export default function AppsScreen() {
   const [enabled, setEnabled] = useState(false);
   const [apps, setApps] = useState<ReturnType<typeof storeApps>>([]);
   const [info, setInfo] = useState<Record<string, AppInfo>>({});
-  const [offers, setOffers] = useState<(BrochureOffer & { pkg: string })[]>([]);
+  const [offers, setOffers] = useState<(BrochureOffer & { pkg: string; seen: string; guess?: boolean })[]>([]);
   const [last, setLast] = useState<ImportResult[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +45,7 @@ export default function AppsScreen() {
         const cards = res.filter((r) => r.offers > 0).map((r) => r.app.card);
         if (cards.some((c) => !settings.cards.includes(c))) updateSettings({ cards: [...new Set([...settings.cards, ...cards])] });
         await refresh();
-        remindApps().catch(() => {});
+        if (settings.notify !== false) remindApps().catch(() => {});
       }
       await reload();
       setError(null);
@@ -53,7 +54,7 @@ export default function AppsScreen() {
     } finally {
       busy.current = false;
     }
-  }, [data, index, settings.cards, updateSettings, refresh, reload]);
+  }, [data, index, settings.cards, settings.notify, updateSettings, refresh, reload]);
 
   useFocusEffect(
     useCallback(() => {
@@ -121,6 +122,7 @@ export default function AppsScreen() {
         const today = new Date().toLocaleDateString('sv-SE');
         // Брошурата от сайта на веригата вече е в данните — не трябва да се чете от приложението.
         const web = (data?.brochures.offers ?? []).filter((o) => o.c === a.chain && !('pkg' in o) && o.to >= today);
+        const due = i ? nextUpdate(i.at, offers.filter((o) => o.pkg === a.pkg)).at : null;
         const mine = offers.filter((o) => o.pkg === a.pkg && o.to >= today);
         return (
           <Card key={a.pkg}>
@@ -137,6 +139,13 @@ export default function AppsScreen() {
                     ? 'Натисни „Обнови“ и остави телефона: минава сам през всички категории. Може да отнеме десетина минути и повече.'
                     : `Натисни „Обнови“, отвори ${a.where} и натисни „▶ Чети“. Превъртането е автоматично.`}
             </Text>
+            {due ? (
+              <Text style={[styles.muted, due.getTime() <= Date.now() && { color: C.danger, fontWeight: '700' }]}>
+                {due.getTime() <= Date.now()
+                  ? 'Време е за обновяване.'
+                  : `Следващо обновяване: ${due.toLocaleDateString('bg-BG', { day: '2-digit', month: '2-digit' })}${settings.notify !== false ? ' (ще ти напомня)' : ''}`}
+              </Text>
+            ) : null}
             {web.length ? (
               <Text style={[styles.muted, { marginTop: 4 }]}>
                 Седмичната брошура вече е в Инфлаченко ({web.length} оферти) — не я разлиствай. Оттук се четат само ваучерите и

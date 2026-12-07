@@ -11,6 +11,8 @@ import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 
+import { nextUpdate } from './appdue';
+import { ALL_APPS, loadStore } from './appsync';
 import { chainLabel } from './chains';
 import { compareBasket, type BasketCompare } from './compare';
 import { loadData, type DataBundle } from './data';
@@ -102,18 +104,34 @@ export async function notifyNewDeals(basket: BasketItem[], deals: AllDeals): Pro
   });
 }
 
-/** След седмица: офертите в приложенията са се сменили — с едно докосване се отваря екранът за обновяване. */
+/**
+ * „Обнови Ф Клуб“: сутринта, след като брошурата, прочетена от приложението, изтече, и още веднъж след два дни, ако не е
+ * обновена. Само за приложенията, които потребителят чете; брошурите от сайтовете се обновяват без него.
+ */
 export async function remindApps(): Promise<void> {
   if (!notificationsSupported) return;
-  await Notifications.cancelScheduledNotificationAsync(REMIND_ID).catch(() => {});
-  const at = new Date();
-  at.setDate(at.getDate() + 7);
-  at.setHours(10, 0, 0, 0);
-  await Notifications.scheduleNotificationAsync({
-    identifier: REMIND_ID,
-    content: { title: 'Обнови офертите от приложенията', body: 'Мина седмица — докосни, за да ги прочета пак.', data: { url: '/apps' } },
-    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: CHANNEL },
-  });
+  await cancelReminders();
+  const { apps, offers } = await loadStore();
+  for (const a of ALL_APPS) {
+    const info = apps[a.pkg];
+    if (!info) continue;
+    const due = nextUpdate(info.at, offers.filter((o) => o.pkg === a.pkg));
+    const again = new Date(due.at.getFullYear(), due.at.getMonth(), due.at.getDate() + 2, 18);
+    const why = due.ended ? `Офертите изтекоха на ${due.ended.slice(8)}.${due.ended.slice(5, 7)}.` : 'Мина седмица от последното четене.';
+    for (const [i, date] of [due.at, again].entries()) {
+      if (date.getTime() <= Date.now()) continue;
+      await Notifications.scheduleNotificationAsync({
+        identifier: `${REMIND_ID}-${i}-${a.pkg}`,
+        content: { title: `Обнови ${a.label}`, body: `${why} Докосни, за да прочета новите.`, data: { url: '/apps' } },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date, channelId: CHANNEL },
+      });
+    }
+  }
+}
+
+async function cancelReminders() {
+  const ids = [REMIND_ID, ...ALL_APPS.flatMap((a) => [0, 1].map((i) => `${REMIND_ID}-${i}-${a.pkg}`))];
+  for (const id of ids) await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
 }
 
 /** Следващият четвъртък в 18:00 (днес, ако е четвъртък преди 18:00). */
@@ -163,6 +181,7 @@ export async function enableNotifications(ask: boolean): Promise<boolean> {
 export async function disableNotifications(): Promise<void> {
   if (!notificationsSupported) return;
   await Notifications.cancelScheduledNotificationAsync(ID).catch(() => {});
+  await cancelReminders();
   if (await TaskManager.isTaskRegisteredAsync(NOTIFY_TASK).catch(() => false)) {
     await BackgroundTask.unregisterTaskAsync(NOTIFY_TASK).catch(() => {});
   }
@@ -211,6 +230,7 @@ if (notificationsSupported) {
     try {
       const settings = JSON.parse((await AsyncStorage.getItem('user:settings')) ?? 'null') as Settings | null;
       if (!settings || settings.notify === false) return BackgroundTask.BackgroundTaskResult.Success;
+      await remindApps().catch(() => {});
       const basket = await storedBasket();
       if (!basket.length) return BackgroundTask.BackgroundTaskResult.Success;
       const data = await loadData(settings.city);

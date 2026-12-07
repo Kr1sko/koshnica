@@ -47,6 +47,10 @@ public class Main extends Activity {
     return t;
   }
 
+  int dp(int v) {
+    return Math.round(v * getResources().getDisplayMetrics().density);
+  }
+
   static String eur(int cents) {
     return String.format(Locale.ROOT, "%d,%02d €", cents / 100, cents % 100);
   }
@@ -107,16 +111,16 @@ public class Main extends Activity {
       LinearLayout row = new LinearLayout(this);
       for (int j = i; j < i + 2; j++) {
         if (j >= CATS.length) {
-          row.addView(new View(this), new LinearLayout.LayoutParams(0, 240, 1));
+          row.addView(new View(this), new LinearLayout.LayoutParams(0, dp(80), 1));
           continue;
         }
         final int id = j;
         LinearLayout tile = new LinearLayout(this);
-        tile.setPadding(120, 60, 10, 60);
+        tile.setPadding(dp(24), dp(16), dp(4), dp(16));
         tile.setBackgroundColor(Color.WHITE);
         tile.addView(text(CATS[j], 15));
         tile.setOnClickListener(v -> open(id));
-        row.addView(tile, new LinearLayout.LayoutParams(0, 240, 1));
+        row.addView(tile, new LinearLayout.LayoutParams(0, dp(80), 1));
       }
       col.addView(row);
     }
@@ -179,7 +183,7 @@ public class Main extends Activity {
           Log.i("TestShop", "промо " + (p[0] + t.getWidth() / 2) + " " + (p[1] + t.getHeight() / 2));
         }, 1000);
       }
-      nav.addView(t, new LinearLayout.LayoutParams(0, 140, 1));
+      nav.addView(t, new LinearLayout.LayoutParams(0, dp(56), 1));
     }
     root.addView(nav);
     setContentView(root);

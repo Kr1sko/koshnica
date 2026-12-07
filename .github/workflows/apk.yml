@@ -75,6 +75,7 @@ jobs:
       - name: Проверка на разпознаването и тестов магазин за четеца
         run: |
           npx --yes tsx e2e/appreader.test.ts
+          npx --yes tsx e2e/appdue.test.ts
           bash e2e/testshop/build.sh
 
       # Копие за x86_64 само за пробата на емулатора (телефонът получава arm64).

@@ -155,7 +155,7 @@ export default function SettingsScreen() {
             <View style={{ flex: 1, gap: 3 }}>
               <Text style={styles.cardName}>Намаления от кошницата</Text>
               <Text style={styles.muted}>
-                {notifyMsg ?? 'Щом нещо от кошницата се намали, и обобщение всеки четвъртък в 18:00. Само истинските промоции.'}
+                {notifyMsg ?? 'Щом нещо от кошницата се намали, обобщение всеки четвъртък в 18:00 и напомняне кога да обновиш приложенията на магазините.'}
               </Text>
             </View>
             <Switch

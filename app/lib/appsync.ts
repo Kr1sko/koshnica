@@ -22,13 +22,16 @@ export const STORE_APPS: StoreApp[] = [
 /** Измислен магазин за проверките на емулатор; на телефон го няма. */
 const TEST_APP: StoreApp = { pkg: 'bg.koshnica.testshop', chain: 'fantastico', card: 'fantastico_card', label: 'Тестов магазин', where: 'офертите', menu: true };
 
+export const ALL_APPS = [...STORE_APPS, TEST_APP];
+
 export const readerSupported = Platform.OS === 'android' && !!StoreReader;
 
 export function storeApps(): (StoreApp & { installed: boolean })[] {
   const have = new Set(StoreReader?.installed() ?? []);
-  return [...STORE_APPS, ...(have.has(TEST_APP.pkg) ? [TEST_APP] : [])].map((a) => ({ ...a, installed: have.has(a.pkg) }));
+  return [...STORE_APPS, ...(have.has(TEST_APP.pkg) ? [TEST_APP] : [])].map((a) => ({ ...a, installed: have.has(a.pkg) }))
+    .sort((a, b) => Number(b.installed) - Number(a.installed)); // инсталираните най-отгоре
 }
-const appOf = (pkg: string) => [...STORE_APPS, TEST_APP].find((a) => a.pkg === pkg);
+const appOf = (pkg: string) => ALL_APPS.find((a) => a.pkg === pkg);
 
 // ------------------------------------------------------------ запазеното на телефона
 type Saved = BrochureOffer & { pkg: string; seen: string; guess?: boolean };

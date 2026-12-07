@@ -12,7 +12,7 @@ import { loadData, type DataBundle, type InboxItem } from './data';
 import { compareBasket, type BasketCompare } from './compare';
 import { computeDeals, enabledChains, productsForItem, typicalSize, type AllDeals, type Week } from './deals';
 import { groupFromText, type GroupId } from './groups';
-import { dealsMessage, enableNotifications, notificationsSupported, notifyNewDeals, scheduleWeekly } from './notify';
+import { dealsMessage, enableNotifications, notificationsSupported, notifyNewDeals, remindApps, scheduleWeekly } from './notify';
 import { indexCatalog, type IndexedItem } from './search';
 import { refKey, type BasketItem, type Settings } from './types';
 
@@ -387,6 +387,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const t = setTimeout(() => {
       scheduleWeekly(dealsMessage(basket, deals, compare.now)).catch(() => {});
       if (!data.offline) notifyNewDeals(basket, deals).catch(() => {});
+      remindApps().catch(() => {});
     }, 3000);
     return () => clearTimeout(t);
   }, [notifyOk, notifyOn, data, basket, deals, compare]);
