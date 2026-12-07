@@ -37,8 +37,8 @@ class StoreReaderService : AccessibilityService() {
       "bg.koshnica.testshop", // тестовото приложение от app/e2e, само за проверките на емулатор
     )
     private const val TAG = "StoreReader"
-    private const val MAX_STEPS = 400
-    private const val QUIET_STEPS = 4 // толкова превъртания без нищо ново = край на списъка
+    private const val MAX_STEPS = 600
+    private const val QUIET_STEPS = 6 // толкова превъртания без нищо ново = край на списъка
     private const val MAX_NODES = 4000
 
     var instance: StoreReaderService? = null
@@ -53,6 +53,9 @@ class StoreReaderService : AccessibilityService() {
   private var quiet = 0
   private var cancels = 0
   private var awaySince = 0L
+  private var before: Map<String, Int> = emptyMap() // надпис → височина на предишния екран
+  private var tops = HashMap<String, Int>()
+  private var wentBack = false
 
   private var bar: LinearLayout? = null
   private var label: TextView? = null
@@ -116,6 +119,8 @@ class StoreReaderService : AccessibilityService() {
     steps = 0
     quiet = 0
     cancels = 0
+    before = emptyMap()
+    wentBack = false
     main.removeCallbacks(autoClose)
     setState(State.READING)
     main.postDelayed(step, 700)
@@ -136,8 +141,22 @@ class StoreReaderService : AccessibilityService() {
       }
       label?.text = "Чета… ${ReaderSession.lines} надписа"
       steps++
-      if (quiet >= QUIET_STEPS || steps >= MAX_STEPS) finishReading() else swipe()
+      // Нищо не е помръднало: вероятно е краят на списъка, не чакаме толкова.
+      if (fresh != null && before.isNotEmpty() && before == tops) quiet++
+      // Списъкът се е плъзнал с инерция и нищо от предишния екран не се вижда: връщаме се малко назад.
+      val jumped = fresh != null && !wentBack && skipped()
+      wentBack = jumped
+      if (fresh != null) before = HashMap(tops)
+      if (jumped) Log.i(TAG, "прескочено, връщам назад")
+      if (quiet >= QUIET_STEPS || steps >= MAX_STEPS) finishReading() else swipe(back = jumped)
     }
+  }
+
+  /** Има ли надписи, които са се сменили, без нито един от старите да се е преместил на новия екран. */
+  private fun skipped(): Boolean {
+    val moving = before.filter { (k, top) -> tops[k] != top }
+    if (moving.size < 2) return false
+    return moving.keys.none { it in tops }
   }
 
   private fun next(scrolled: Boolean) {
@@ -145,7 +164,7 @@ class StoreReaderService : AccessibilityService() {
     if (scrolled) cancels = 0 else cancels++
     if (cancels >= 5) return finishReading()
     // В края на заредения списък даваме повече време — следващата страница може да идва от интернет.
-    main.postDelayed(step, if (quiet == 0) 700L else 1600L)
+    main.postDelayed(step, if (quiet == 0) 550L else 1400L)
   }
 
   private fun finishReading() {
@@ -180,12 +199,17 @@ class StoreReaderService : AccessibilityService() {
 
   // ------------------------------------------------------------ превъртане
 
-  /** Бавно плъзгане с един пръст и задържане накрая — без инерция, за да не прескача продукти. */
-  private fun swipe() {
+  /**
+   * Бавно плъзгане с един пръст и задържане накрая — без инерция. Късо е нарочно: всеки продукт трябва
+   * да се види цял поне веднъж, иначе може да му хванем само старата цена.
+   */
+  private fun swipe(back: Boolean) {
     val m = resources.displayMetrics
     val x = m.widthPixels * 0.5f
-    val from = m.heightPixels * 0.66f
-    val to = m.heightPixels * 0.28f
+    val low = m.heightPixels * 0.64f
+    val high = m.heightPixels * 0.36f
+    val from = if (back) high else low
+    val to = if (back) low else high
     val drag = Path().apply { moveTo(x, from); lineTo(x, to) }
     val done = object : GestureResultCallback() {
       override fun onCompleted(g: GestureDescription?) = next(true)
@@ -196,13 +220,13 @@ class StoreReaderService : AccessibilityService() {
       if (!dispatchGesture(g, done, main)) next(false)
       return
     }
-    val first = GestureDescription.StrokeDescription(drag, 0, 450, true)
+    val first = GestureDescription.StrokeDescription(drag, 0, 400, true)
     val ok = dispatchGesture(
       GestureDescription.Builder().addStroke(first).build(),
       object : GestureResultCallback() {
         override fun onCompleted(g: GestureDescription?) {
           val hold = Path().apply { moveTo(x, to); lineTo(x, to - 1f) }
-          val second = first.continueStroke(hold, 0, 250, false)
+          val second = first.continueStroke(hold, 0, 300, false)
           if (!dispatchGesture(GestureDescription.Builder().addStroke(second).build(), done, main)) next(false)
         }
 
@@ -222,8 +246,11 @@ class StoreReaderService : AccessibilityService() {
     val root = rootInActiveWindow ?: return null
     if (root.packageName?.toString() != ReaderSession.pkg) return null
     nodes = 0
+    tops = HashMap()
     val texts = ArrayList<String>()
-    val tree = walk(root, texts, 0) ?: return 0
+    val tree = walk(root, texts, 0)
+    tops.values.removeAll { it == Int.MIN_VALUE }
+    if (tree == null) return 0
     return ReaderSession.add(tree, texts)
   }
 
@@ -249,6 +276,8 @@ class StoreReaderService : AccessibilityService() {
     if (text.isNotEmpty()) {
       o.put("t", text.take(600))
       texts.add(text)
+      // Само надписите, които ги има веднъж на екрана; повтарящите се („Валидна до…“) не показват преместване.
+      if (text.count { it.isLetter() } >= 3) tops[text] = if (text in tops) Int.MIN_VALUE else r.top
     }
     if (desc.isNotEmpty() && desc != text) {
       o.put("d", desc.take(600))

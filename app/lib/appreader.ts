@@ -92,7 +92,7 @@ function priceLine(text: string): Price[] | null {
   const out: Price[] = [];
   const rest = s.replace(PRICE_G, (_m, c1, a1, b1, a2, b2, c2, unit) => {
     const cur = /€|eur|евро/i.test(c1 ?? c2) ? 'eur' : 'bgn';
-    out.push({ v: +(a1 ?? a2) + +(b1 ?? b2 ?? 0) / 100, cur, unit: !!unit });
+    out.push({ v: round2(+(a1 ?? a2) + +(b1 ?? b2 ?? 0) / 100), cur, unit: !!unit });
     return ' ';
   });
   if (!out.length) return null;

@@ -11,7 +11,7 @@ import java.io.File
  * Пази се извън услугата, защото системата може да я спре и пусне отново.
  */
 object ReaderSession {
-  const val MAX_MS = 15 * 60_000L
+  const val MAX_MS = 25 * 60_000L
 
   var pkg: String? = null
     private set
