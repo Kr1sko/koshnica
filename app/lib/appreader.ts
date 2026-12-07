@@ -14,7 +14,16 @@ export type ScreenNode = {
   s?: 1; // превърта се
   c?: ScreenNode[];
 };
-export type ReadResult = { pkg: string; at: number; lines: number; screens: ScreenNode[] };
+export type ReadResult = {
+  pkg: string;
+  at: number;
+  lines: number;
+  screens: ScreenNode[];
+  // само при обхождане на категории (Ф Клуб)
+  cats?: { t: string; lines: number; steps: number }[];
+  missed?: string[]; // не се отвориха
+  complete?: boolean; // стигнато е до края на менюто
+};
 
 export type ReadOffer = {
   t: string; // име

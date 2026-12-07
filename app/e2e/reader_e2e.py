@@ -35,7 +35,7 @@ def wait(what, fn, sec):
 
 
 def log(pattern):
-    m = re.findall(pattern, adb("logcat", "-d", "-s", "StoreReader:*"))
+    m = re.findall(pattern, adb("logcat", "-d", "-s", "StoreReader:*", "TestShop:*"))
     return m[-1] if m else None
 
 
@@ -65,11 +65,26 @@ shot("1-apps")
 time.sleep(4)  # uiautomator спира услугите за достъпност, докато чете екрана
 adb("logcat", "-c")
 tap(xy)
-xy = wait("лентата „Чети“", lambda: log(r"бутон READY go (\d+) (\d+)"), 40)
-shot("2-ready")
-tap(xy)
-time.sleep(6)
-shot("3-reading")
+# Четецът тръгва сам: отваря „Брошура“ и минава всички категории.
+wait("първата категория", lambda: log(r"категория (.*): стъпки"), 120)
+shot("2-category")
+print("категории:", wait("край на категориите", lambda: log(r"край: (.*)"), 900))
+shot("3-walked")
+promo = log(r"промо (\d+) (\d+)")
+again = wait("бутонът „Още“", lambda: log(r"бутон DONE go (\d+) (\d+)"), 10)
+opened = re.findall(r"отворена (.*)", adb("logcat", "-d", "-s", "TestShop:*"))
+print("отворени:", [x.strip() for x in opened])
+if not log(r"край: категории=16 пропуснати=\[\]"):
+    print("ГРЕШКА: не са минати всички 16 категории")
+    print(adb("logcat", "-d", "-s", "StoreReader:*", "TestShop:*"))
+    sys.exit(1)
+if log(r"ЗАБРАНЕНО.*"):
+    sys.exit("Четецът е натиснал нещо извън категориите")
+# Обикновен списък без категории: „Още“ чете само отворения екран.
+adb("logcat", "-c")
+tap(promo)
+time.sleep(1)
+tap(again)
 print("прочетено:", wait("край на списъка", lambda: log(r"край: (.*)"), 300))
 xy = wait("бутонът „Готово“", lambda: log(r"бутон DONE stop (\d+) (\d+)"), 20)
 shot("4-done")
@@ -88,7 +103,7 @@ got = {(o["t"], o["u"]): (o["cp"], o["op"]) for o in data["offers"]}
 kinds = ["Шампоан", "Душ гел", "Препарат", "Омекотител", "Паста за зъби", "Сапун"]
 want = {
     (f"{kinds[i % 6]} Марка{chr(ord('А') + i // 6)}", f"{200 + i} мл"): ((300 + 3 * i) / 100, (400 + 4 * i) / 100)
-    for i in range(60)
+    for i in range(72)
 }
 missing = [k for k in want if k not in got]
 wrong = [(k, got[k], want[k]) for k in want if k in got and got[k] != want[k]]
@@ -96,4 +111,6 @@ extra = [k for k in got if k not in want]
 print(f"оферти: {len(got)} от {len(want)}; липсват {missing}; грешни {wrong}; излишни {extra}")
 if missing or wrong or extra:
     sys.exit(1)
+if log(r"ЗАБРАНЕНО.*"):
+    sys.exit("Четецът е натиснал нещо извън категориите")
 print("ЧЕТЕЦЪТ РАБОТИ")

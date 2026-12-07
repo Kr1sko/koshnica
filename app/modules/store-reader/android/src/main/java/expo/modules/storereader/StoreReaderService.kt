@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -26,7 +27,8 @@ import org.json.JSONObject
 
 /**
  * Чете офертите от приложението на магазина така, както ги вижда потребителят: превърта списъка и записва
- * надписите от екрана. Не говори със сървърите на магазина, не натиска бутони в приложението му и не пише в полета.
+ * надписите от екрана. Не говори със сървърите на магазина и не пише в полета. Във Ф Клуб сам отваря категориите
+ * на брошурата една по една (CategoryMenu); други бутони не натиска.
  *
  * Работи само докато има започнато четене (ReaderSession) и само върху приложението, за което е започнато.
  */
@@ -57,6 +59,15 @@ class StoreReaderService : AccessibilityService() {
   private var tops = HashMap<String, Int>()
   private var wentBack = false
 
+  // обхождане на категориите
+  private var walking = false
+  private var round = 0 // номер на четенето: закъснели проверки от спряно четене не правят нищо
+  private var category: CategoryMenu.Tile? = null
+  private var menuSig: List<String> = emptyList()
+  private var menuQuiet = 0
+  private var readyTicks = 0
+  private var tapping = false
+
   private var bar: LinearLayout? = null
   private var label: TextView? = null
   private var go: TextView? = null
@@ -84,6 +95,11 @@ class StoreReaderService : AccessibilityService() {
     main.post {
       main.removeCallbacksAndMessages(null)
       awaySince = 0
+      readyTicks = 0
+      tapping = false
+      walking = false
+      category = null
+      round++
       setState(State.READY)
       main.postDelayed(watch, 1000)
     }
@@ -101,7 +117,13 @@ class StoreReaderService : AccessibilityService() {
       val now = System.currentTimeMillis()
       if (here) {
         awaySince = 0
-        showBar()
+        if (!tapping) showBar()
+        // Ф Клуб: щом долното меню се появи, тръгваме сами — без „Чети“.
+        if (state == State.READY && !ReaderSession.walked && CategoryMenu.supports(front)) {
+          val l = look()
+          readyTicks = if (l != null && (l.tiles != null || l.tab != null)) readyTicks + 1 else 0
+          if (readyTicks >= 3) startReading()
+        }
       } else if (front != null && front != packageName) {
         if (awaySince == 0L) awaySince = now
         bar?.visibility = View.GONE
@@ -116,14 +138,28 @@ class StoreReaderService : AccessibilityService() {
   }
 
   private fun startReading() {
+    main.removeCallbacks(autoClose)
+    main.removeCallbacks(step)
+    round++
+    setState(State.READING)
+    walking = !ReaderSession.walked && CategoryMenu.supports(ReaderSession.pkg)
+    if (walking) goToMenu() else startList()
+  }
+
+  private fun startList() {
     steps = 0
     quiet = 0
     cancels = 0
     before = emptyMap()
     wentBack = false
-    main.removeCallbacks(autoClose)
-    setState(State.READING)
+    ReaderSession.newList()
+    main.removeCallbacks(step)
     main.postDelayed(step, 700)
+  }
+
+  /** Краят на един списък: при обхождане следва другата категория. */
+  private fun listEnded() {
+    if (walking) leaveCategory() else finishReading()
   }
 
   private val step = object : Runnable {
@@ -139,7 +175,8 @@ class StoreReaderService : AccessibilityService() {
       } else {
         quiet++
       }
-      label?.text = "Чета… ${ReaderSession.lines} надписа"
+      val c = category
+      label?.text = if (c != null) "${ReaderSession.visited.size}. ${c.label}… не пипай екрана" else "Чета… ${ReaderSession.lines} надписа"
       steps++
       // Нищо не е помръднало: вероятно е краят на списъка, не чакаме толкова.
       if (fresh != null && before.isNotEmpty() && before == tops) quiet++
@@ -148,7 +185,7 @@ class StoreReaderService : AccessibilityService() {
       wentBack = jumped
       if (fresh != null) before = HashMap(tops)
       if (jumped) Log.i(TAG, "прескочено, връщам назад")
-      if (quiet >= QUIET_STEPS || steps >= MAX_STEPS) finishReading() else swipe(back = jumped)
+      if (quiet >= QUIET_STEPS || steps >= MAX_STEPS) listEnded() else swipe(back = jumped) { next(it) }
     }
   }
 
@@ -162,16 +199,148 @@ class StoreReaderService : AccessibilityService() {
   private fun next(scrolled: Boolean) {
     if (state != State.READING) return
     if (scrolled) cancels = 0 else cancels++
-    if (cancels >= 5) return finishReading()
+    if (cancels >= 5) return listEnded()
     // В края на заредения списък даваме повече време — следващата страница може да идва от интернет.
+    main.removeCallbacks(step)
     main.postDelayed(step, if (quiet == 0) 550L else 1400L)
   }
 
   private fun finishReading() {
     main.removeCallbacks(step)
-    Log.i(TAG, "край: стъпки=$steps надписи=${ReaderSession.lines}")
+    round++
+    // Спряно по средата на категория: при „Още“ тя се чете отначало.
+    category?.let { ReaderSession.visited.remove(it.key) }
+    category = null
+    val walkedAll = walking && ReaderSession.complete
+    walking = false
+    Log.i(TAG, "край: категории=${ReaderSession.categories} пропуснати=${ReaderSession.missed} стъпки=$steps надписи=${ReaderSession.lines}")
     setState(State.DONE)
-    main.postDelayed(autoClose, 25_000)
+    main.postDelayed(autoClose, if (walkedAll) 20_000 else 25_000)
+  }
+
+  // ------------------------------------------------------------ категориите на Ф Клуб
+
+  private fun look(): CategoryMenu.Look? {
+    val root = rootInActiveWindow ?: return null
+    if (root.packageName?.toString() != ReaderSession.pkg) return null
+    return CategoryMenu.look(root, resources.displayMetrics.heightPixels, ReaderSession.menu)
+  }
+
+  /** Проверява на всеки 400 ms, докато стане или изтече времето. */
+  private fun poll(ms: Long, test: () -> Boolean, then: (Boolean) -> Unit) {
+    val mine = round
+    val end = SystemClock.elapsedRealtime() + ms
+    main.postDelayed(object : Runnable {
+      override fun run() {
+        if (state != State.READING || round != mine) return
+        if (!ReaderSession.active) return finishReading()
+        if (test()) then(true) else if (SystemClock.elapsedRealtime() >= end) then(false) else main.postDelayed(this, 400)
+      }
+    }, 400)
+  }
+
+  private fun goToMenu() {
+    menuSig = emptyList()
+    menuQuiet = 0
+    val l = look()
+    if (l?.tiles != null) return scanMenu()
+    val tab = l?.tab
+    if (tab != null) press(tab, byTouch = tab.clickable == null)
+    poll(8000, { look()?.tiles != null }) { ok ->
+      if (ok) {
+        scanMenu()
+      } else if (ReaderSession.categories > 0) {
+        Log.i(TAG, "менюто с категории се изгуби")
+        finishReading()
+      } else {
+        // Не разпознаваме брошурата: остава ръчното „Чети“ за отворения екран.
+        Log.i(TAG, "няма меню с категории")
+        ReaderSession.walked = true
+        walking = false
+        round++
+        setState(State.READY)
+      }
+    }
+  }
+
+  /** Отваря първата непрочетена категория; ако всички на екрана са прочетени, превърта менюто. */
+  private fun scanMenu() {
+    val tiles = look()?.tiles ?: return goToMenu()
+    if (ReaderSession.menu.isEmpty()) capture()
+    ReaderSession.menu.addAll(tiles.map { it.key })
+    tiles.firstOrNull { it.key !in ReaderSession.visited }?.let { return open(it, byTouch = it.clickable == null) }
+    val sig = tiles.map { "${it.key}@${it.box.top}" }
+    menuQuiet = if (sig == menuSig) menuQuiet + 1 else 0
+    menuSig = sig
+    if (menuQuiet >= 2) {
+      ReaderSession.complete = true
+      ReaderSession.walked = true
+      return finishReading()
+    }
+    val mine = round
+    swipe(back = false) { main.postDelayed({ if (state == State.READING && round == mine) scanMenu() }, 600) }
+  }
+
+  private fun open(tile: CategoryMenu.Tile, byTouch: Boolean) {
+    ReaderSession.visited.add(tile.key)
+    category = tile
+    label?.text = "${ReaderSession.visited.size}. ${tile.label}…"
+    val was = look()?.sig
+    press(tile, byTouch)
+    poll(5000, { look().let { it != null && it.tiles == null && it.sig != was } }) { ok ->
+      val now = look()
+      if (ok || (now != null && now.sig != was)) {
+        poll(8000, { look()?.priced == true }) { priced ->
+          if (priced) {
+            startList()
+          } else {
+            ReaderSession.newList()
+            steps = 0
+            capture()
+            leaveCategory()
+          }
+        }
+      } else if (!byTouch) {
+        // Не реагира на натискането: още един опит с докосване, на новото място на плочката.
+        val again = now?.tiles?.firstOrNull { it.key == tile.key }
+        if (again != null) open(again, byTouch = true) else skip(tile)
+      } else {
+        skip(tile)
+      }
+    }
+  }
+
+  private fun skip(tile: CategoryMenu.Tile) {
+    Log.i(TAG, "не се отвори: ${tile.label}")
+    ReaderSession.missed.add(tile.label)
+    category = null
+    goToMenu()
+  }
+
+  private fun leaveCategory() {
+    category?.let {
+      ReaderSession.addCategory(it.label, steps)
+      Log.i(TAG, "категория ${it.label}: стъпки=$steps")
+    }
+    category = null
+    performGlobalAction(GLOBAL_ACTION_BACK)
+    poll(5000, { look()?.tiles != null }) { goToMenu() }
+  }
+
+  private fun press(tile: CategoryMenu.Tile, byTouch: Boolean) {
+    if (!byTouch && tile.clickable?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return
+    // Лентата ни може да е точно над плочката — скриваме я за миг, за да не натиснем нея.
+    val b = bar
+    tapping = true
+    b?.visibility = View.GONE
+    val mine = round
+    main.postDelayed({
+      if (state == State.READING && round == mine) {
+        val p = Path().apply { moveTo(tile.box.exactCenterX(), tile.box.exactCenterY()) }
+        dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, 60)).build(), null, null)
+      }
+      main.postDelayed({ tapping = false; b?.visibility = View.VISIBLE }, 250)
+    }, 200)
   }
 
   /** Без отговор: връщаме се в Инфлаченко, но само ако потребителят още е в приложението на магазина. */
@@ -203,7 +372,7 @@ class StoreReaderService : AccessibilityService() {
    * Бавно плъзгане с един пръст и задържане накрая — без инерция. Късо е нарочно: всеки продукт трябва
    * да се види цял поне веднъж, иначе може да му хванем само старата цена.
    */
-  private fun swipe(back: Boolean) {
+  private fun swipe(back: Boolean, then: (Boolean) -> Unit) {
     val m = resources.displayMetrics
     val x = m.widthPixels * 0.5f
     val low = m.heightPixels * 0.64f
@@ -212,12 +381,12 @@ class StoreReaderService : AccessibilityService() {
     val to = if (back) low else high
     val drag = Path().apply { moveTo(x, from); lineTo(x, to) }
     val done = object : GestureResultCallback() {
-      override fun onCompleted(g: GestureDescription?) = next(true)
-      override fun onCancelled(g: GestureDescription?) = next(false)
+      override fun onCompleted(g: GestureDescription?) = then(true)
+      override fun onCancelled(g: GestureDescription?) = then(false)
     }
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
       val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(drag, 0, 900)).build()
-      if (!dispatchGesture(g, done, main)) next(false)
+      if (!dispatchGesture(g, done, main)) then(false)
       return
     }
     val first = GestureDescription.StrokeDescription(drag, 0, 400, true)
@@ -227,14 +396,14 @@ class StoreReaderService : AccessibilityService() {
         override fun onCompleted(g: GestureDescription?) {
           val hold = Path().apply { moveTo(x, to); lineTo(x, to - 1f) }
           val second = first.continueStroke(hold, 0, 300, false)
-          if (!dispatchGesture(GestureDescription.Builder().addStroke(second).build(), done, main)) next(false)
+          if (!dispatchGesture(GestureDescription.Builder().addStroke(second).build(), done, main)) then(false)
         }
 
-        override fun onCancelled(g: GestureDescription?) = next(false)
+        override fun onCancelled(g: GestureDescription?) = then(false)
       },
       main,
     )
-    if (!ok) next(false)
+    if (!ok) then(false)
   }
 
   // ------------------------------------------------------------ четене на екрана
@@ -297,7 +466,7 @@ class StoreReaderService : AccessibilityService() {
     val b = bar ?: return
     when (s) {
       State.READY -> {
-        label?.text = "Отвори офертите и натисни"
+        label?.text = if (CategoryMenu.supports(ReaderSession.pkg) && !ReaderSession.walked) "Търся брошурата…" else "Отвори офертите и натисни"
         go?.text = "▶ Чети"
         stop?.text = "✕"
       }
@@ -307,7 +476,12 @@ class StoreReaderService : AccessibilityService() {
         stop?.text = "■ Стоп"
       }
       State.DONE -> {
-        label?.text = "Прочетох ${ReaderSession.lines} надписа"
+        val n = ReaderSession.categories
+        label?.text = when {
+          n == 0 -> "Прочетох ${ReaderSession.lines} надписа"
+          ReaderSession.complete -> "Прочетох всички $n категории"
+          else -> "Спрях след $n категории"
+        }
         go?.text = "▶ Още"
         stop?.text = "✓ Готово"
       }

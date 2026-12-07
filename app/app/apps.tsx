@@ -119,6 +119,8 @@ export default function AppsScreen() {
         const i = info[a.pkg];
         const res = last.find((r) => r.app.pkg === a.pkg);
         const today = new Date().toLocaleDateString('sv-SE');
+        // Брошурата от сайта на веригата вече е в данните — не трябва да се чете от приложението.
+        const web = (data?.brochures.offers ?? []).filter((o) => o.c === a.chain && !('pkg' in o) && o.to >= today);
         const mine = offers.filter((o) => o.pkg === a.pkg && o.to >= today);
         return (
           <Card key={a.pkg}>
@@ -131,15 +133,28 @@ export default function AppsScreen() {
                 ? 'Не е инсталирано на този телефон.'
                 : i
                   ? `Прочетено ${when(i.at)} · ${mine.length} действащи оферти`
-                  : `Натисни „Обнови“, отвори ${a.where} и натисни „▶ Чети“. Превъртането е автоматично.`}
+                  : a.menu
+                    ? 'Натисни „Обнови“ и остави телефона: минава сам през всички категории. Може да отнеме десетина минути и повече.'
+                    : `Натисни „Обнови“, отвори ${a.where} и натисни „▶ Чети“. Превъртането е автоматично.`}
             </Text>
+            {web.length ? (
+              <Text style={[styles.muted, { marginTop: 4 }]}>
+                Седмичната брошура вече е в Инфлаченко ({web.length} оферти) — не я разлиствай. Оттук се четат само ваучерите и
+                личните оферти.
+              </Text>
+            ) : null}
             {res ? (
               <Text style={[styles.text, styles.gap]}>
                 {res.offers
-                  ? `Готово: ${res.offers} оферти.`
+                  ? `Готово: ${res.offers} оферти${res.cats ? ` от ${res.cats} категории` : ''}.`
                   : res.lines
                     ? 'Прочетох екрана, но не разпознах оферти. Изпрати проба, за да се настрои.'
                     : 'На екрана нямаше текст за четене.'}
+              </Text>
+            ) : null}
+            {res && res.app.menu && !res.complete ? (
+              <Text style={[styles.text, { color: C.danger }]}>
+                {res.missed.length ? `Не се отвориха: ${res.missed.join(', ')}.` : 'Не стигна до края на категориите.'} Натисни „Обнови“ пак.
               </Text>
             ) : null}
             {a.installed ? (
