@@ -67,6 +67,7 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="item/[id]" options={{ title: 'Продукт', presentation: 'modal' }} />
           <Stack.Screen name="bulk" options={{ title: 'Добави списък', presentation: 'modal' }} />
+          <Stack.Screen name="apps" options={{ title: 'Моите приложения' }} />
           <Stack.Screen name="scan" options={{ title: 'Сканирай баркод', presentation: 'modal' }} />
         </Stack>
         </Gate>

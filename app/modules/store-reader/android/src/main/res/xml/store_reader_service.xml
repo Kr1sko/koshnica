@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+  android:accessibilityEventTypes="typeWindowStateChanged"
+  android:accessibilityFeedbackType="feedbackGeneric"
+  android:accessibilityFlags="flagDefault|flagIncludeNotImportantViews"
+  android:canPerformGestures="true"
+  android:canRetrieveWindowContent="true"
+  android:description="@string/store_reader_description"
+  android:notificationTimeout="200"
+  android:packageNames="com.fantastico.fclub,bg.billa.app,com.kaufland.Kaufland,com.lidl.eci.lidlplus,bg.koshnica.testshop" />

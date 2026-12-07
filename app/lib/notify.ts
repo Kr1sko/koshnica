@@ -21,6 +21,8 @@ import type { BasketItem, Settings } from './types';
 export const NOTIFY_TASK = 'inflachenko-weekly-deals';
 const ID = 'weekly-deals';
 const CHANNEL = 'deals';
+const SEEN_KEY = 'user:dealsSeen';
+const REMIND_ID = 'apps-reminder';
 export const notificationsSupported = Platform.OS !== 'web';
 
 export type Message = { title: string; body: string };
@@ -54,6 +56,64 @@ export function dealsMessage(basket: BasketItem[], deals: AllDeals, cmp: BasketC
     title: `${list.length} ${list.length === 1 ? 'продукт' : 'продукта'} от кошницата са в промоция`,
     body: `${top}${more}. ${cheapest}`.trim(),
   };
+}
+
+type SeenDeals = { items: string[]; sigs: Record<string, number> };
+
+/**
+ * Веднага, когато нещо от кошницата се намали някъде — без да се чака четвъртък.
+ * За всяка промоция известието е едно; промоциите на току-що добавен продукт не се съобщават (току-що ги е видял).
+ */
+export async function notifyNewDeals(basket: BasketItem[], deals: AllDeals): Promise<void> {
+  if (!notificationsSupported || !basket.length) return;
+  const raw = await AsyncStorage.getItem(SEEN_KEY);
+  const seen: SeenDeals = raw ? JSON.parse(raw) : { items: [], sigs: {} };
+  const knownItems = new Set(seen.items);
+  const now = Date.now();
+  const sigs = { ...seen.sigs };
+  const fresh: { text: string; saving: number }[] = [];
+  for (const [id, ds] of deals.now.byItem) {
+    const d = ds.find((x) => x.offer.truth?.verdict !== 'fake');
+    if (!d) continue;
+    const pct = d.offer.truth ? d.offer.truth.real : d.offer.discount;
+    if (pct < 10) continue;
+    const sig = `${id}|${d.offer.c}|${d.offer.price.toFixed(2)}`;
+    if (!(sig in sigs) && knownItems.has(id)) {
+      fresh.push({
+        text: `${d.stock ? '📦 ' : ''}${d.item.title}: ${eur(d.offer.price)} (−${pct}%) в ${chainLabel(d.offer.c)}`,
+        saving: d.saving,
+      });
+    }
+    sigs[sig] = now;
+  }
+  // Изчезнала за 3 дни промоция се забравя: ако се върне след месец, пак ще съобщим.
+  for (const [k, t] of Object.entries(sigs)) if (now - t > 3 * 86_400_000) delete sigs[k];
+  await AsyncStorage.setItem(SEEN_KEY, JSON.stringify({ items: basket.map((b) => b.id), sigs } satisfies SeenDeals));
+  if (!fresh.length) return;
+  fresh.sort((a, b) => b.saving - a.saving);
+  const more = fresh.length > 5 ? `\nи още ${fresh.length - 5}` : '';
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: fresh.length === 1 ? 'Намаление от кошницата' : `${fresh.length} нови намаления от кошницата`,
+      body: fresh.slice(0, 5).map((x) => x.text).join('\n') + more,
+      data: { url: '/deals' },
+    },
+    trigger: { channelId: CHANNEL },
+  });
+}
+
+/** След седмица: офертите в приложенията са се сменили — с едно докосване се отваря екранът за обновяване. */
+export async function remindApps(): Promise<void> {
+  if (!notificationsSupported) return;
+  await Notifications.cancelScheduledNotificationAsync(REMIND_ID).catch(() => {});
+  const at = new Date();
+  at.setDate(at.getDate() + 7);
+  at.setHours(10, 0, 0, 0);
+  await Notifications.scheduleNotificationAsync({
+    identifier: REMIND_ID,
+    content: { title: 'Обнови офертите от приложенията', body: 'Мина седмица — докосни, за да ги прочета пак.', data: { url: '/apps' } },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: CHANNEL },
+  });
 }
 
 /** Следващият четвъртък в 18:00 (днес, ако е четвъртък преди 18:00). */
@@ -156,6 +216,7 @@ if (notificationsSupported) {
       const data = await loadData(settings.city);
       const { deals, now } = analyze(data, basket, settings);
       await scheduleWeekly(dealsMessage(basket, deals, now));
+      if (!data.offline) await notifyNewDeals(basket, deals);
       return BackgroundTask.BackgroundTaskResult.Success;
     } catch {
       return BackgroundTask.BackgroundTaskResult.Failed;

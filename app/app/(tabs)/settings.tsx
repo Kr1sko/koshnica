@@ -1,9 +1,11 @@
+import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { AccountCard } from '@/components/AccountCard';
 import { Button, C, Card, ChainBadge, Icon, ICONS } from '@/components/ui';
 import { ALL_CHAINS, CARDS, CHAIN_NOTE, chainLabel } from '@/lib/chains';
+import { readerSupported } from '@/lib/appsync';
 import { eur } from '@/lib/deals';
 import { disableNotifications, enableNotifications, notificationsSupported } from '@/lib/notify';
 import { normalize } from '@/lib/search';
@@ -134,14 +136,26 @@ export default function SettingsScreen() {
         ))}
       </Card>
 
+      {readerSupported ? (
+        <>
+          <Text style={styles.section}>Моите приложения</Text>
+          <Card>
+            <Text style={[styles.muted, { marginBottom: 8 }]}>
+              Офертите от Ф Клуб, BILLA, Kaufland и Lidl Plus — прочетени от приложенията на този телефон.
+            </Text>
+            <Button title="Отвори" icon={ICONS.refresh} onPress={() => router.push('/apps')} />
+          </Card>
+        </>
+      ) : null}
+
       <Text style={styles.section}>Известия</Text>
       <Card>
         {notificationsSupported ? (
           <View style={styles.chainRow}>
             <View style={{ flex: 1, gap: 3 }}>
-              <Text style={styles.cardName}>Всеки четвъртък в 18:00</Text>
+              <Text style={styles.cardName}>Намаления от кошницата</Text>
               <Text style={styles.muted}>
-                {notifyMsg ?? 'Кое от кошницата е в промоция (само истинските) и в кой магазин е най-евтина цялата кошница.'}
+                {notifyMsg ?? 'Щом нещо от кошницата се намали, и обобщение всеки четвъртък в 18:00. Само истинските промоции.'}
               </Text>
             </View>
             <Switch

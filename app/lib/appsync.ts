@@ -1,0 +1,175 @@
+/**
+ * Офертите от приложенията на магазините (Ф Клуб и т.н.), прочетени от екрана на този телефон.
+ * Остават само на телефона: не се качват никъде.
+ */
+import { File, Paths } from 'expo-file-system';
+import { Platform } from 'react-native';
+
+import StoreReader from '@/modules/store-reader';
+import { makeMatcher, parseRead, type ReadOffer, type ReadResult } from './appreader';
+import type { DataBundle } from './data';
+import { tokens, type IndexedItem } from './search';
+import type { BrochureOffer, CardId, ChainId, LastSeen } from './types';
+
+export type StoreApp = { pkg: string; chain: ChainId; card: CardId; label: string; where: string };
+
+export const STORE_APPS: StoreApp[] = [
+  { pkg: 'com.fantastico.fclub', chain: 'fantastico', card: 'fantastico_card', label: 'Ф Клуб (Fantastico)', where: 'офертите' },
+  { pkg: 'bg.billa.app', chain: 'billa', card: 'billa_card', label: 'BILLA', where: 'офертите или ваучерите' },
+  { pkg: 'com.kaufland.Kaufland', chain: 'kaufland', card: 'kaufland_card', label: 'Kaufland', where: 'офертите или купоните' },
+  { pkg: 'com.lidl.eci.lidlplus', chain: 'lidl', card: 'lidl_plus', label: 'Lidl Plus', where: 'офертите или купоните' },
+];
+/** Измислен магазин за проверките на емулатор; на телефон го няма. */
+const TEST_APP: StoreApp = { pkg: 'bg.koshnica.testshop', chain: 'fantastico', card: 'fantastico_card', label: 'Тестов магазин', where: 'офертите' };
+
+export const readerSupported = Platform.OS === 'android' && !!StoreReader;
+
+export function storeApps(): (StoreApp & { installed: boolean })[] {
+  const have = new Set(StoreReader?.installed() ?? []);
+  return [...STORE_APPS, ...(have.has(TEST_APP.pkg) ? [TEST_APP] : [])].map((a) => ({ ...a, installed: have.has(a.pkg) }));
+}
+const appOf = (pkg: string) => [...STORE_APPS, TEST_APP].find((a) => a.pkg === pkg);
+
+// ------------------------------------------------------------ запазеното на телефона
+type Saved = BrochureOffer & { pkg: string; seen: string; guess?: boolean };
+export type AppInfo = { at: number; read: number; offers: number; lines: number };
+type Store = { apps: Record<string, AppInfo>; offers: Saved[] };
+
+const EMPTY: Store = { apps: {}, offers: [] };
+const KEEP_DAYS = 400; // колкото архива на брошурите
+/** Без обявен срок: вярваме на цената толкова дни след четенето, после е „непотвърдена“ (жълто). */
+const UNDATED_DAYS = 3;
+
+const file = () => new File(Paths.document, 'app-offers.json');
+
+export async function loadStore(): Promise<Store> {
+  if (!readerSupported) return EMPTY;
+  try {
+    const f = file();
+    return f.exists ? (JSON.parse(await f.text()) as Store) : EMPTY;
+  } catch {
+    return EMPTY;
+  }
+}
+
+async function saveStore(s: Store) {
+  const f = file();
+  if (!f.exists) f.create();
+  await f.write(JSON.stringify(s));
+}
+
+const iso = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const dm = (s: string) => `${s.slice(8, 10)}.${s.slice(5, 7)}`;
+
+export function toOffers(app: StoreApp, read: ReadOffer[], at: number, index: IndexedItem[]): Saved[] {
+  const match = makeMatcher(index.filter((p) => p.c === app.chain));
+  const day = new Date(at);
+  const today = iso(day);
+  const out = new Map<string, Saved>();
+  for (const o of read) {
+    const m = match(o);
+    if (o.price == null && !m) continue; // „−20%“ върху неизвестна цена не ни казва нищо
+    const k = m?.k ?? `app:${tokens(`${o.t} ${o.u}`).join('-')}`.slice(0, 120);
+    const to = o.to ?? iso(addDays(day, UNDATED_DAYS - 1));
+    if (to < today) continue; // изтекла
+    out.set(k, {
+      pkg: app.pkg, seen: today, guess: !o.to,
+      c: app.chain, k, t: o.t, u: o.u, cat: '',
+      p: null, d: null, card: app.card,
+      op: o.old, cp: o.price, cd: o.pct,
+      from: o.from ?? today, to,
+      note: o.to ? `от ${app.label}` : `от ${app.label}, видяна на ${dm(today)}; срокът не е обявен`,
+    });
+  }
+  return [...out.values()];
+}
+
+export type ImportResult = { app: StoreApp; lines: number; offers: number };
+
+/** Обработва прочетеното (ако има) и го запазва. Връща какво е намерено за всяко приложение. */
+export async function importPending(index: IndexedItem[]): Promise<ImportResult[]> {
+  if (!StoreReader) return [];
+  const res: ImportResult[] = [];
+  for (const pkg of StoreReader.pending()) {
+    const app = appOf(pkg);
+    const raw = await StoreReader.read(pkg);
+    if (!app || !raw) continue;
+    const r = JSON.parse(raw) as ReadResult;
+    const store = await loadStore();
+    if (store.apps[pkg]?.at === r.at) continue; // вече е обработено; файлът стои за „Изпрати проба“
+    const fresh = toOffers(app, parseRead(r), r.at, index);
+    const limit = iso(addDays(new Date(), -KEEP_DAYS));
+    const byKey = new Map(store.offers.filter((o) => o.to >= limit).map((o) => [`${o.pkg}|${o.k}`, o]));
+    for (const o of fresh) {
+      const prev = byKey.get(`${o.pkg}|${o.k}`);
+      byKey.set(`${o.pkg}|${o.k}`, { ...o, op: o.op ?? prev?.op ?? null });
+    }
+    // Недатирана оферта, която вече я няма в приложението, не е потвърдена.
+    const now = new Set(fresh.map((o) => o.k));
+    const yesterday = iso(addDays(new Date(r.at), -1));
+    if (fresh.length) {
+      for (const [key, o] of byKey) {
+        if (o.pkg === pkg && o.guess && !now.has(o.k) && o.to > yesterday) byKey.set(key, { ...o, to: yesterday });
+      }
+    }
+    await saveStore({
+      apps: { ...store.apps, [pkg]: { at: r.at, read: fresh.length, offers: fresh.length, lines: r.lines } },
+      offers: [...byKey.values()],
+    });
+    res.push({ app, lines: r.lines, offers: fresh.length });
+  }
+  return res;
+}
+
+export async function forgetApp(pkg: string) {
+  const s = await loadStore();
+  const apps = { ...s.apps };
+  delete apps[pkg];
+  await saveStore({ apps, offers: s.offers.filter((o) => o.pkg !== pkg) });
+  StoreReader?.clear(pkg);
+}
+
+/**
+ * Проба от прочетеното, за да се оправи разпознаването. Без дълги числа (карта, телефон) и имейли;
+ * потребителят вижда текста, преди да го изпрати.
+ */
+export async function sampleText(pkg: string): Promise<string | null> {
+  const raw = await StoreReader?.read(pkg);
+  if (!raw) return null;
+  const r = JSON.parse(raw) as ReadResult;
+  const n = r.screens.length;
+  const pick = [...new Set([0, 1, 2, Math.floor(n / 2), n - 1])].filter((i) => i >= 0 && i < n);
+  return JSON.stringify({ pkg, total: n, lines: r.lines, screens: pick.map((i) => r.screens[i]) })
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '<имейл>')
+    .replace(/\d(?:[ -]?\d){7,}/g, '<номер>')
+    .slice(0, 90_000);
+}
+
+// ------------------------------------------------------------ към общите данни
+/** Добавя офертите от приложенията към брошурите; изтеклите стават „последна цена“. */
+export async function withAppOffers(data: DataBundle): Promise<DataBundle> {
+  const { offers } = await loadStore();
+  if (!offers.length) return data;
+  const today = iso(new Date());
+  const live = offers.filter((o) => o.to >= today);
+  const known = new Set(data.last.map((l) => `${l.c}|${l.k}`));
+  const old: LastSeen[] = offers
+    .filter((o) => o.to < today && (o.cp != null || o.op != null) && !known.has(`${o.c}|${o.k}`))
+    .map((o) => ({
+      c: o.c, k: o.k, t: o.t, u: o.u, card: o.card ?? undefined, cp: o.cp ?? undefined, from: o.from, to: o.to,
+      op: o.op ?? undefined, opTo: o.op != null ? o.to : undefined, seen: o.seen,
+    }));
+  // Обявена е само една цена: не е „намаление“, но е потвърдена цена за днес.
+  const priced = new Set(data.prices.map((x) => `${x.c}|${x.k}`));
+  const single = live
+    .filter((o) => o.cp != null && o.op == null && o.from <= today && !priced.has(`${o.c}|${o.k}`))
+    .map((o) => ({ c: o.c, k: o.k, p: o.cp!, nt: 1 }));
+  return {
+    ...data,
+    prices: [...data.prices, ...single],
+    brochures: { ...data.brochures, offers: [...data.brochures.offers, ...live] },
+    last: [...data.last, ...old],
+  };
+}

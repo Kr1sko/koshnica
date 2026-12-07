@@ -72,6 +72,11 @@ jobs:
           ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
           cp app/build/outputs/apk/release/app-release.apk ../koshnica.apk
 
+      - name: Проверка на разпознаването и тестов магазин за четеца
+        run: |
+          npx --yes tsx e2e/appreader.test.ts
+          bash e2e/testshop/build.sh
+
       # Копие за x86_64 само за пробата на емулатора (телефонът получава arm64).
       - name: Сглобяване за емулатора
         working-directory: app/android
@@ -101,8 +106,20 @@ jobs:
             adb logcat -d > logcat.txt || true
             grep -A30 "FATAL EXCEPTION" logcat.txt | head -60 || true
             adb shell pidof bg.koshnica.app
+            python3 e2e/reader_e2e.py
+
+      - name: Снимки от пробата
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e
+          path: |
+            app/*.png
+            app/logcat.txt
+          if-no-files-found: ignore
 
       - name: Публикуване
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

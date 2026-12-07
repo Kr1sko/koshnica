@@ -3,6 +3,7 @@ import Constants from 'expo-constants';
 import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
+import { withAppOffers } from './appsync';
 import type { Brochures, CatalogItem, City, CityPrice, LastSeen, Meta, Promo } from './types';
 import type { Stats } from './history';
 
@@ -99,8 +100,13 @@ export type DataBundle = {
 
 type Cached<T> = { generated: string; value: T };
 
-/** Взима данните; ако сървърът не отговаря, връща последните запазени. */
+/** Взима данните и добавя офертите, прочетени от приложенията на магазините на този телефон. */
 export async function loadData(city: string): Promise<DataBundle> {
+  return withAppOffers(await loadPublic(city));
+}
+
+/** Публичните данни; ако сървърът не отговаря, връща последните запазени. */
+async function loadPublic(city: string): Promise<DataBundle> {
   let meta: Meta | null = null;
   try {
     meta = await fetchJson<Meta>('meta.json');
