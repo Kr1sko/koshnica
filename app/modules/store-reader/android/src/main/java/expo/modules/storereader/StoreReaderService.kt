@@ -371,20 +371,21 @@ class StoreReaderService : AccessibilityService() {
     press(tile, byTouch)
     var away = 0
     poll(6000, {
-      val front = rootInActiveWindow?.packageName?.toString()
-      if (front != null && front != ReaderSession.pkg && front != packageName) away++
+      // Чужд прозорец за нас е празен (четецът вижда само магазините); няколко секунди така = излезли сме от приложението.
+      val l = look()
+      if (l == null) away++ else away = 0
       // Същите плочки със сменен надпис (въртяща се реклама) още не са нов екран.
-      away >= 3 || look()?.let { it.sig != was && !isAt(m) } == true
+      away >= 8 || (l != null && l.sig != was && !isAt(m))
     }) { ok ->
       // Старото меню може да стои под новия екран: тогава гледаме дали са се сменили поне три надписа.
       val sig = look()?.sig.orEmpty()
       val changed = ok || (was != null && sig.isNotEmpty() && (sig - was).size + (was - sig).size >= 3)
-      if (away >= 3) {
+      if (away >= 8 || look() == null) {
         // Отвори сайт или друго приложение: там не четем, връщаме се.
         Log.i(TAG, "извън приложението: ${tile.label}")
         ReaderSession.visited.add(path)
         performGlobalAction(GLOBAL_ACTION_BACK)
-        poll(6000, { rootInActiveWindow?.packageName?.toString() == ReaderSession.pkg }) { home ->
+        poll(6000, { look() != null }) { home ->
           opening = false
           if (home) restore(m) else finishReading()
         }
