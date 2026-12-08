@@ -98,6 +98,7 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
+          ram-size: 4096M # по подразбиране е малко: „fork failed: Out of memory“
           disable-animations: true
           working-directory: app
           script: |
