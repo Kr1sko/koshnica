@@ -11,16 +11,16 @@ import type { DataBundle } from './data';
 import { tokens, type IndexedItem } from './search';
 import type { BrochureOffer, CardId, ChainId, LastSeen } from './types';
 
-export type StoreApp = { pkg: string; chain: ChainId; card: CardId; label: string; where: string; menu?: true /* четецът сам минава категориите */ };
+export type StoreApp = { pkg: string; chain: ChainId; card: CardId; label: string; where: string };
 
 export const STORE_APPS: StoreApp[] = [
-  { pkg: 'com.fantastico.fclub', chain: 'fantastico', card: 'fantastico_card', label: 'Ф Клуб (Fantastico)', where: 'офертите', menu: true },
+  { pkg: 'com.fantastico.fclub', chain: 'fantastico', card: 'fantastico_card', label: 'Ф Клуб (Fantastico)', where: 'офертите' },
   { pkg: 'bg.billa.app', chain: 'billa', card: 'billa_card', label: 'BILLA', where: 'офертите или ваучерите' },
   { pkg: 'com.kaufland.Kaufland', chain: 'kaufland', card: 'kaufland_card', label: 'Kaufland', where: 'офертите или купоните' },
   { pkg: 'com.lidl.eci.lidlplus', chain: 'lidl', card: 'lidl_plus', label: 'Lidl Plus', where: 'офертите или купоните' },
 ];
 /** Измислен магазин за проверките на емулатор; на телефон го няма. */
-const TEST_APP: StoreApp = { pkg: 'bg.koshnica.testshop', chain: 'fantastico', card: 'fantastico_card', label: 'Тестов магазин', where: 'офертите', menu: true };
+const TEST_APP: StoreApp = { pkg: 'bg.koshnica.testshop', chain: 'fantastico', card: 'fantastico_card', label: 'Тестов магазин', where: 'офертите' };
 
 export const ALL_APPS = [...STORE_APPS, TEST_APP];
 
@@ -89,7 +89,7 @@ export function toOffers(app: StoreApp, read: ReadOffer[], at: number, index: In
   return [...out.values()];
 }
 
-export type ImportResult = { app: StoreApp; lines: number; offers: number; cats: number; missed: string[]; complete: boolean };
+export type ImportResult = { app: StoreApp; lines: number; offers: number; cats: number; missed: string[]; images: string[]; complete: boolean };
 
 /** Обработва прочетеното (ако има) и го запазва. Връща какво е намерено за всяко приложение. */
 export async function importPending(index: IndexedItem[]): Promise<ImportResult[]> {
@@ -113,7 +113,7 @@ export async function importPending(index: IndexedItem[]): Promise<ImportResult[
     const now = new Set(fresh.map((o) => o.k));
     const yesterday = iso(addDays(new Date(r.at), -1));
     // Ако не са минати всички категории, липсващата оферта може просто да не е видяна.
-    const complete = !app.menu || (!!r.complete && !r.missed?.length);
+    const complete = !!r.complete && !r.missed?.length;
     if (fresh.length && complete) {
       for (const [key, o] of byKey) {
         if (o.pkg === pkg && o.guess && !now.has(o.k) && o.to > yesterday) byKey.set(key, { ...o, to: yesterday });
@@ -123,7 +123,7 @@ export async function importPending(index: IndexedItem[]): Promise<ImportResult[
       apps: { ...store.apps, [pkg]: { at: r.at, read: fresh.length, offers: fresh.length, lines: r.lines } },
       offers: [...byKey.values()],
     });
-    res.push({ app, lines: r.lines, offers: fresh.length, cats: r.cats?.length ?? 0, missed: r.missed ?? [], complete });
+    res.push({ app, lines: r.lines, offers: fresh.length, cats: r.cats?.length ?? 0, missed: r.missed ?? [], images: r.images ?? [], complete });
   }
   return res;
 }
@@ -146,7 +146,7 @@ export async function sampleText(pkg: string): Promise<string | null> {
   const r = JSON.parse(raw) as ReadResult;
   const n = r.screens.length;
   const pick = [...new Set([0, 1, 2, Math.floor(n / 2), n - 1])].filter((i) => i >= 0 && i < n);
-  return JSON.stringify({ pkg, total: n, lines: r.lines, cats: r.cats, missed: r.missed, complete: r.complete, screens: pick.map((i) => r.screens[i]) })
+  return JSON.stringify({ pkg, total: n, lines: r.lines, cats: r.cats, missed: r.missed, images: r.images, complete: r.complete, screens: pick.map((i) => r.screens[i]) })
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '<имейл>')
     .replace(/\d(?:[ -]?\d){7,}/g, '<номер>')
     .slice(0, 90_000);
@@ -158,7 +158,10 @@ export async function withAppOffers(data: DataBundle): Promise<DataBundle> {
   const { offers } = await loadStore();
   if (!offers.length) return data;
   const today = iso(new Date());
-  const live = offers.filter((o) => o.to >= today);
+  // Същият продукт на същата цена вече е дошъл от сайта на веригата — не го показваме два пъти.
+  const sig = (c: string, t: string, u: string, p: number | null | undefined) => `${c}|${tokens(`${t} ${u}`).sort().join(' ')}|${p}`;
+  const web = new Set(data.brochures.offers.filter((o) => o.from <= today).map((o) => sig(o.c, o.t, o.u, o.cp ?? o.p)));
+  const live = offers.filter((o) => o.to >= today && !web.has(sig(o.c, o.t, o.u, o.cp)));
   const known = new Set(data.last.map((l) => `${l.c}|${l.k}`));
   const old: LastSeen[] = offers
     .filter((o) => o.to < today && (o.cp != null || o.op != null) && !known.has(`${o.c}|${o.k}`))

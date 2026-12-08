@@ -22,13 +22,15 @@ object ReaderSession {
   private val inList = HashSet<String>() // само в текущия списък: един продукт може да е в две категории
   private var last = ""
 
-  /** Обхождане на категориите. */
+  /** Обхождане: прочетените места като път („брошура/напитки/вода“), за да продължи след „Стоп“. */
   val visited = HashSet<String>()
-  val menu = HashSet<String>()
   val missed = LinkedHashSet<String>()
+  val images = LinkedHashSet<String>() // само снимки, без текст
+  val sections = HashSet<String>() // видените входове, и тези, които ги има само на началния екран
+  var opens = 0
   private var cats = JSONArray()
   var complete = false
-  var walked = false // приключило е (или менюто не се намери): „Чети“ вече чете само отворения екран
+  var walked = false // приключило е (или няма познат раздел): „Чети“ вече чете само отворения екран
 
   val categories: Int
     get() = cats.length()
@@ -56,14 +58,19 @@ object ReaderSession {
     inList.clear()
     last = ""
     visited.clear()
-    menu.clear()
     missed.clear()
+    images.clear()
+    sections.clear()
+    opens = 0
     cats = JSONArray()
     complete = false
     walked = false
   }
 
   fun newList() = inList.clear()
+
+  val linesInList: Int
+    get() = inList.size
 
   fun addCategory(name: String, steps: Int) {
     cats.put(JSONObject().put("t", name).put("lines", inList.size).put("steps", steps))
@@ -94,6 +101,7 @@ object ReaderSession {
       .put("lines", seen.size)
       .put("cats", cats)
       .put("missed", JSONArray(missed.toList()))
+      .put("images", JSONArray(images.toList()))
       .put("complete", complete)
       .put("screens", screens)
     val f = file(context, p)

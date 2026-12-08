@@ -1,13 +1,17 @@
 package bg.koshnica.testshop;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
+import android.provider.Settings;
 import android.util.Log;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
@@ -20,8 +24,11 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Измислен магазин само за проверката на емулатор, подреден като Ф Клуб: раздел „Брошура“ с категории, офертите са вътре.
- * Оферти 0..59 са в категориите, 60..71 — в отделен раздел „Промо“ (обикновен списък).
+ * Измислен магазин само за проверката на емулатор. Събира различните подредби, които четецът трябва да познае сам:
+ *  - „Брошура“: меню с категории (като Ф Клуб), в „Напитки“ има още едно меню; оферти 0..59
+ *  - „Каталози“: корици със срок; страници, които се разлистват настрани (60..75), брошура само от снимки, връзка към друго приложение
+ *  - „Ваучери“: списък (76..87), в който не бива да се натиска нищо
+ *  - „Седмични оферти“: вход само на началния екран (88..93)
  */
 public class Main extends Activity {
   static final String[] KINDS = {"Шампоан", "Душ гел", "Препарат", "Омекотител", "Паста за зъби", "Сапун"};
@@ -36,8 +43,12 @@ public class Main extends Activity {
   // Козметика с превъртане, перилни с превъртане, останалите по малко.
   static final int[] COUNT = {3, 2, 2, 0, 3, 18, 2, 3, 1, 2, 2, 1, 2, 3, 0, 2, 14};
 
+  static final String[] DRINKS = {"Вода", "Сокове", "Кафе и чай", "Бира"};
+  static final int DRINKS_CAT = 4;
+
   LinearLayout body;
-  boolean inCategory;
+  Runnable back; // къде води „назад“; null = началния екран
+  boolean atHome;
   int page;
 
   TextView text(String s, int size) {
@@ -102,31 +113,48 @@ public class Main extends Activity {
     return r;
   }
 
-  void menu() {
-    page++;
-    inCategory = false;
+  interface Pick { void at(int i); }
+
+  View grid(String[] names, int height, Pick pick) {
     LinearLayout col = new LinearLayout(this);
     col.setOrientation(LinearLayout.VERTICAL);
-    for (int i = 0; i < CATS.length; i += 2) {
+    for (int i = 0; i < names.length; i += 2) {
       LinearLayout row = new LinearLayout(this);
       for (int j = i; j < i + 2; j++) {
-        if (j >= CATS.length) {
-          row.addView(new View(this), new LinearLayout.LayoutParams(0, dp(80), 1));
+        if (j >= names.length) {
+          row.addView(new View(this), new LinearLayout.LayoutParams(0, dp(height), 1));
           continue;
         }
         final int id = j;
         LinearLayout tile = new LinearLayout(this);
         tile.setPadding(dp(24), dp(16), dp(4), dp(16));
         tile.setBackgroundColor(Color.WHITE);
-        tile.addView(text(CATS[j], 15));
-        tile.setOnClickListener(v -> open(id));
-        row.addView(tile, new LinearLayout.LayoutParams(0, dp(80), 1));
+        tile.addView(text(names[j], 15));
+        tile.setOnClickListener(v -> pick.at(id));
+        row.addView(tile, new LinearLayout.LayoutParams(0, dp(height), 1));
       }
       col.addView(row);
     }
     ScrollView s = new ScrollView(this);
     s.addView(col);
-    show("Брошура", s);
+    return s;
+  }
+
+  void go(Runnable backTo) {
+    page++;
+    atHome = false;
+    back = backTo;
+  }
+
+  void menu() {
+    go(null);
+    show("Брошура", grid(CATS, 80, this::open));
+  }
+
+  static int first(int id) {
+    int from = 0;
+    for (int i = 0; i < id; i++) from += COUNT[i];
+    return from;
   }
 
   void open(int id) {
@@ -135,12 +163,21 @@ public class Main extends Activity {
       return;
     }
     Log.i("TestShop", "отворена " + CATS[id]);
-    inCategory = true;
-    int mine = ++page;
+    if (id == DRINKS_CAT) {
+      go(this::menu);
+      // Три напитки: по една в първите три, „Бира“ е празна.
+      show("Напитки", grid(DRINKS, 80, i -> {
+        Log.i("TestShop", "отворена " + DRINKS[i]);
+        go(() -> open(DRINKS_CAT));
+        if (i == 3) show("Бира", text("Няма оферти", 14));
+        else list(DRINKS[i], range(first(id) + i, first(id) + i + 1));
+      }));
+      return;
+    }
+    go(this::menu);
+    int mine = page;
     show(CATS[id], text("Зареждане", 14));
-    int from = 0;
-    for (int i = 0; i < id; i++) from += COUNT[i];
-    List<Integer> ids = range(from, from + COUNT[id]);
+    List<Integer> ids = range(first(id), first(id) + COUNT[id]);
     new Handler().postDelayed(() -> {
       if (page != mine) return;
       if (id == EMPTY) show(CATS[id], text("Няма оферти", 14));
@@ -148,16 +185,67 @@ public class Main extends Activity {
     }, 1500);
   }
 
+  void catalogs() {
+    go(null);
+    show("Каталози", grid(new String[] {"Седмичен 03.12 - 09.12", "Коледен 03.12 - 30.12", "Рецепти 01.12 - 31.12"}, 150, i -> {
+      Log.i("TestShop", "отворен каталог " + i);
+      if (i == 2) {
+        startActivity(new Intent(Settings.ACTION_SETTINGS));
+        return;
+      }
+      go(this::catalogs);
+      pages(i == 1, 0);
+    }));
+  }
+
+  /** Страници, които се сменят с плъзгане настрани. Нарочно не се водят „превъртащи се“ — както във вградените брошури. */
+  void pages(boolean pictures, int n) {
+    LinearLayout p = new LinearLayout(this) {
+      float x;
+      @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+        if (e.getAction() == MotionEvent.ACTION_DOWN) x = e.getX();
+        return e.getAction() == MotionEvent.ACTION_MOVE && Math.abs(e.getX() - x) > dp(20);
+      }
+      @Override public boolean onTouchEvent(MotionEvent e) {
+        if (e.getAction() == MotionEvent.ACTION_UP) {
+          int to = e.getX() < x - dp(60) ? n + 1 : e.getX() > x + dp(60) ? n - 1 : n;
+          if (to != n && to >= 0 && to < 8) pages(pictures, to);
+        }
+        return true;
+      }
+    };
+    p.setOrientation(LinearLayout.VERTICAL);
+    if (pictures) {
+      ImageView img = new ImageView(this);
+      img.setBackgroundColor(Color.rgb(200, 40 + 20 * n, 60));
+      img.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+      p.addView(img, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    } else {
+      p.addView(card(60 + 2 * n));
+      p.addView(card(61 + 2 * n));
+    }
+    show(pictures ? "Коледен" : "Седмичен", p);
+  }
+
   void home() {
     page++;
-    inCategory = false;
-    show("Здравей", text("Събери точки с картата", 16));
+    atHome = true;
+    back = null;
+    LinearLayout h = new LinearLayout(this);
+    h.setOrientation(LinearLayout.VERTICAL);
+    h.addView(text("Събери точки с картата", 16));
+    TextView t = text("Седмични оферти", 18);
+    t.setPadding(0, dp(16), 0, dp(16));
+    t.setOnClickListener(v -> { go(null); list("Седмични оферти", range(88, 94)); });
+    h.addView(t);
+    show("Здравей", h);
   }
 
   @Override
   public void onBackPressed() {
-    if (inCategory) menu();
-    else super.onBackPressed();
+    if (atHome) super.onBackPressed();
+    else if (back != null) back.run();
+    else home();
   }
 
   @Override
@@ -169,20 +257,15 @@ public class Main extends Activity {
     body.setOrientation(LinearLayout.VERTICAL);
     root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
     LinearLayout nav = new LinearLayout(this);
-    for (String s : new String[] {"Начало", "Карта", "Промо", "Брошура"}) {
-      TextView t = text(s, 13);
+    for (String s : new String[] {"Начало", "Брошура", "Каталози", "Ваучери", "Профил"}) {
+      TextView t = text(s, 12);
       t.setOnClickListener(v -> {
         if (s.equals("Брошура")) menu();
-        else if (s.equals("Промо")) { page++; inCategory = false; list("Промо", range(60, 72)); }
+        else if (s.equals("Каталози")) catalogs();
+        else if (s.equals("Ваучери")) { go(null); list("Ваучери", range(76, 88)); }
+        else if (s.equals("Профил")) Log.e("TestShop", "ЗАБРАНЕНО: профил");
         else home();
       });
-      if (s.equals("Промо")) {
-        t.postDelayed(() -> {
-          int[] p = new int[2];
-          t.getLocationOnScreen(p);
-          Log.i("TestShop", "промо " + (p[0] + t.getWidth() / 2) + " " + (p[1] + t.getHeight() / 2));
-        }, 1000);
-      }
       nav.addView(t, new LinearLayout.LayoutParams(0, dp(56), 1));
     }
     root.addView(nav);

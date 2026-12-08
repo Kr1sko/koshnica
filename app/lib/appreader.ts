@@ -20,10 +20,11 @@ export type ReadResult = {
   at: number;
   lines: number;
   screens: ScreenNode[];
-  // само при обхождане на категории (Ф Клуб)
+  // само когато четецът е минал сам през приложението
   cats?: { t: string; lines: number; steps: number }[];
   missed?: string[]; // не се отвориха
-  complete?: boolean; // стигнато е до края на менюто
+  images?: string[]; // само снимки, без текст за четене
+  complete?: boolean; // минати са всички раздели
 };
 
 export type ReadOffer = {

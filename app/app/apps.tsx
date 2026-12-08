@@ -135,9 +135,7 @@ export default function AppsScreen() {
                 ? 'Не е инсталирано на този телефон.'
                 : i
                   ? `Прочетено ${when(i.at)} · ${mine.length} действащи оферти`
-                  : a.menu
-                    ? 'Натисни „Обнови“ и остави телефона: минава сам през всички категории. Може да отнеме десетина минути и повече.'
-                    : `Натисни „Обнови“, отвори ${a.where} и натисни „▶ Чети“. Превъртането е автоматично.`}
+                  : 'Натисни „Обнови“ и остави телефона: сам намира офертите, минава категориите и разлиства. Може да отнеме десетина минути и повече.'}
             </Text>
             {due ? (
               <Text style={[styles.muted, due.getTime() <= Date.now() && { color: C.danger, fontWeight: '700' }]}>
@@ -148,22 +146,24 @@ export default function AppsScreen() {
             ) : null}
             {web.length ? (
               <Text style={[styles.muted, { marginTop: 4 }]}>
-                Седмичната брошура вече е в Инфлаченко ({web.length} оферти) — не я разлиствай. Оттук се четат само ваучерите и
-                личните оферти.
+                От сайта на веригата вече има {web.length} оферти. „Обнови“ добавя каквото има само в приложението.
               </Text>
             ) : null}
             {res ? (
               <Text style={[styles.text, styles.gap]}>
                 {res.offers
-                  ? `Готово: ${res.offers} оферти${res.cats ? ` от ${res.cats} категории` : ''}.`
+                  ? `Готово: ${res.offers} оферти${res.cats ? ` от ${res.cats} места` : ''}.`
                   : res.lines
                     ? 'Прочетох екрана, но не разпознах оферти. Изпрати проба, за да се настрои.'
                     : 'На екрана нямаше текст за четене.'}
               </Text>
             ) : null}
-            {res && res.app.menu && !res.complete ? (
+            {res?.images.length ? (
+              <Text style={styles.muted}>Само снимки, без текст за четене: {res.images.join(', ')}.</Text>
+            ) : null}
+            {res && res.cats > 0 && !res.complete ? (
               <Text style={[styles.text, { color: C.danger }]}>
-                {res.missed.length ? `Не се отвориха: ${res.missed.join(', ')}.` : 'Не стигна до края на категориите.'} Натисни „Обнови“ пак.
+                {res.missed.length ? `Не се отвориха: ${res.missed.join(', ')}.` : 'Не стигна докрай.'} Натисни „Обнови“ пак.
               </Text>
             ) : null}
             {a.installed ? (
