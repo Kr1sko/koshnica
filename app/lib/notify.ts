@@ -12,7 +12,7 @@ import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 
 import { nextUpdate } from './appdue';
-import { ALL_APPS, loadStore } from './appsync';
+import { ALL_APPS, loadStore, sharedInfo } from './appsync';
 import { chainLabel } from './chains';
 import { compareBasket, type BasketCompare } from './compare';
 import { loadData, type DataBundle } from './data';
@@ -116,10 +116,13 @@ export async function remindApps(): Promise<void> {
   if (!notificationsSupported) return;
   await cancelReminders();
   const { apps, offers } = await loadStore();
+  const others = await sharedInfo();
   for (const a of ALL_APPS) {
     const info = apps[a.pkg];
     if (!info) continue;
-    const due = nextUpdate(info.at, offers.filter((o) => o.pkg === a.pkg));
+    // Ако друг от кръга го е прочел по-скоро, няма нужда да четем и ние.
+    const o = others[a.pkg];
+    const due = o && o.at > info.at ? nextUpdate(o.at, o.offers) : nextUpdate(info.at, offers.filter((x) => x.pkg === a.pkg));
     const again = new Date(due.at.getFullYear(), due.at.getMonth(), due.at.getDate() + 2, 18);
     const why = due.ended ? `Офертите изтекоха на ${due.ended.slice(8)}.${due.ended.slice(5, 7)}.` : 'Мина седмица от последното четене.';
     for (const [i, date] of [due.at, again].entries()) {

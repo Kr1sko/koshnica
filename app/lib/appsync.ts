@@ -1,15 +1,17 @@
 /**
  * Офертите от приложенията на магазините (Ф Клуб и т.н.), прочетени от екрана на този телефон.
- * Остават само на телефона: не се качват никъде.
+ * Остават на телефона. Ако потребителят влезе в кръг (share.ts), общите оферти отиват и при другите в него.
  */
 import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
 import StoreReader from '@/modules/store-reader';
+import { fromShared, mergeShared, type Saved } from './circle';
 import { makeMatcher, parseRead, type ReadOffer, type ReadResult } from './appreader';
 import type { DataBundle } from './data';
 import { tokens, type IndexedItem } from './search';
-import type { BrochureOffer, CardId, ChainId, LastSeen } from './types';
+import { sharedReads, syncCircle, unshare } from './share';
+import type { CardId, ChainId, LastSeen } from './types';
 
 export type StoreApp = { pkg: string; chain: ChainId; card: CardId; label: string; where: string };
 
@@ -34,7 +36,6 @@ export function storeApps(): (StoreApp & { installed: boolean })[] {
 const appOf = (pkg: string) => ALL_APPS.find((a) => a.pkg === pkg);
 
 // ------------------------------------------------------------ запазеното на телефона
-type Saved = BrochureOffer & { pkg: string; seen: string; guess?: boolean };
 export type AppInfo = { at: number; read: number; offers: number; lines: number };
 type Store = { apps: Record<string, AppInfo>; offers: Saved[] };
 
@@ -78,7 +79,7 @@ export function toOffers(app: StoreApp, read: ReadOffer[], at: number, index: In
     const to = o.to ?? iso(addDays(day, UNDATED_DAYS - 1));
     if (to < today) continue; // изтекла
     out.set(k, {
-      pkg: app.pkg, seen: today, guess: !o.to,
+      pkg: app.pkg, seen: today, guess: !o.to, own: !!o.own,
       c: app.chain, k, t: o.t, u: o.u, cat: '',
       p: null, d: null, card: app.card,
       op: o.old, cp: o.price, cd: o.pct,
@@ -134,6 +135,7 @@ export async function forgetApp(pkg: string) {
   delete apps[pkg];
   await saveStore({ apps, offers: s.offers.filter((o) => o.pkg !== pkg) });
   StoreReader?.clear(pkg);
+  await unshare(pkg);
 }
 
 /**
@@ -145,19 +147,35 @@ export async function sampleText(pkg: string): Promise<string | null> {
   if (!raw) return null;
   const r = JSON.parse(raw) as ReadResult;
   const n = r.screens.length;
-  const pick = [...new Set([0, 1, 2, Math.floor(n / 2), n - 1])].filter((i) => i >= 0 && i < n);
-  return JSON.stringify({ pkg, total: n, lines: r.lines, cats: r.cats, missed: r.missed, images: r.images, complete: r.complete, screens: pick.map((i) => r.screens[i]) })
+  // Първо екраните, на които нещо не се е отворило.
+  const bad = r.screens.flatMap((s, i) => (s.x ? [i] : [])).slice(0, 3);
+  const pick = [...new Set([...bad, 0, 1, 2, Math.floor(n / 2), n - 1])].filter((i) => i >= 0 && i < n);
+  return JSON.stringify({ pkg, total: n, lines: r.lines, cats: r.cats, missed: r.missed, images: r.images, complete: r.complete, trace: r.trace, screens: pick.map((i) => r.screens[i]) })
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '<имейл>')
     .replace(/\d(?:[ -]?\d){7,}/g, '<номер>')
     .slice(0, 90_000);
 }
 
 // ------------------------------------------------------------ към общите данни
+/** Прочетеното от другите в кръга, по приложение: последното четене и действащите оферти. */
+export async function sharedInfo(): Promise<Record<string, { at: number; offers: Saved[] }>> {
+  const reads = await sharedReads();
+  const offers = fromShared(reads, STORE_APPS);
+  const out: Record<string, { at: number; offers: Saved[] }> = {};
+  for (const r of reads) {
+    if (!out[r.pkg] || out[r.pkg].at < r.at) out[r.pkg] = { at: r.at, offers: offers.filter((o) => o.pkg === r.pkg) };
+  }
+  return out;
+}
+
 /** Добавя офертите от приложенията към брошурите; изтеклите стават „последна цена“. */
 export async function withAppOffers(data: DataBundle): Promise<DataBundle> {
-  const { offers } = await loadStore();
-  if (!offers.length) return data;
+  const store = await loadStore();
   const today = iso(new Date());
+  // Без връзка: последно полученото от кръга.
+  const reads = await syncCircle(store).catch(() => sharedReads());
+  const offers = mergeShared(store.offers, fromShared(reads, STORE_APPS), today);
+  if (!offers.length) return data;
   // Същият продукт на същата цена вече е дошъл от сайта на веригата — не го показваме два пъти.
   const sig = (c: string, t: string, u: string, p: number | null | undefined) => `${c}|${tokens(`${t} ${u}`).sort().join(' ')}|${p}`;
   const web = new Set(data.brochures.offers.filter((o) => o.from <= today).map((o) => sig(o.c, o.t, o.u, o.cp ?? o.p)));
@@ -172,7 +190,7 @@ export async function withAppOffers(data: DataBundle): Promise<DataBundle> {
   // Обявена е само една цена: не е „намаление“, но е потвърдена цена за днес.
   const priced = new Set(data.prices.map((x) => `${x.c}|${x.k}`));
   const single = live
-    .filter((o) => o.cp != null && o.op == null && o.from <= today && !priced.has(`${o.c}|${o.k}`))
+    .filter((o) => !o.shared && o.cp != null && o.op == null && o.from <= today && !priced.has(`${o.c}|${o.k}`))
     .map((o) => ({ c: o.c, k: o.k, p: o.cp!, nt: 1 }));
   return {
     ...data,

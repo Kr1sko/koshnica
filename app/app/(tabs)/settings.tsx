@@ -7,6 +7,7 @@ import { Button, C, Card, ChainBadge, Icon, ICONS } from '@/components/ui';
 import { ALL_CHAINS, CARDS, CHAIN_NOTE, chainLabel } from '@/lib/chains';
 import { readerSupported } from '@/lib/appsync';
 import { eur } from '@/lib/deals';
+import { shareSupported } from '@/lib/share';
 import { disableNotifications, enableNotifications, notificationsSupported } from '@/lib/notify';
 import { normalize } from '@/lib/search';
 import { useApp } from '@/lib/store';
@@ -136,12 +137,14 @@ export default function SettingsScreen() {
         ))}
       </Card>
 
-      {readerSupported ? (
+      {readerSupported || shareSupported ? (
         <>
           <Text style={styles.section}>Моите приложения</Text>
           <Card>
             <Text style={[styles.muted, { marginBottom: 8 }]}>
-              Офертите от Ф Клуб, BILLA, Kaufland и Lidl Plus — прочетени от приложенията на този телефон.
+              Офертите от Ф Клуб, BILLA, Kaufland и Lidl Plus — {readerSupported ? 'прочетени от приложенията на този телефон' : ''}
+              {readerSupported && shareSupported ? ' и ' : ''}
+              {shareSupported ? 'споделени от хората в твоя кръг' : ''}.
             </Text>
             <Button title="Отвори" icon={ICONS.refresh} onPress={() => router.push('/apps')} />
           </Card>

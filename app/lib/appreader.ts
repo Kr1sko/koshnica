@@ -13,6 +13,7 @@ export type ScreenNode = {
   d?: string;
   s?: 1; // превърта се
   k?: string; // само най-горе: от коя категория е екранът
+  x?: string; // само най-горе: тази плочка не се отвори
   c?: ScreenNode[];
 };
 export type ReadResult = {
@@ -25,6 +26,7 @@ export type ReadResult = {
   missed?: string[]; // не се отвориха
   images?: string[]; // само снимки, без текст за четене
   complete?: boolean; // минати са всички раздели
+  trace?: string[]; // какво е правил четецът
 };
 
 export type ReadOffer = {
@@ -35,6 +37,7 @@ export type ReadOffer = {
   pct: number | null; // обявената отстъпка
   from?: string; // yyyy-mm-dd
   to?: string;
+  own?: boolean; // личен купон или ваучер: важи само за този, който го има
 };
 
 const BGN = 1.95583;
@@ -316,15 +319,28 @@ function withoutChrome(screens: ScreenNode[], now: Date): ScreenNode[] {
   return screens.map((s) => (s.k ? strip(s, s.k) : s));
 }
 
+const COUPON = /купон|ваучер|coupon|voucher/i;
+const ACTIVATE = /активир|activat/i; // иска се действие от притежателя — също лично
+/** Екран с лични купони: такъв е разделът или заглавието горе. Думата в долното меню не се брои. */
+function isPersonal(s: ScreenNode): boolean {
+  if (s.k) return COUPON.test(s.k);
+  const lines = linesOf(s);
+  const bottom = Math.max(...lines.map((l) => l.b[3]), 1);
+  return lines.some((l) => COUPON.test(l.text) && l.b[3] < bottom * 0.3);
+}
+
 /** Всички оферти от едно четене, без повторенията от застъпващите се екрани. */
 export function parseRead(r: ReadResult): ReadOffer[] {
   const now = new Date(r.at);
   const best = new Map<string, { o: ReadOffer; n: number }>();
-  for (const screen of withoutChrome(r.screens, now)) {
+  const open = new Set<string>(); // видени и извън личните купони
+  const personal = r.screens.map(isPersonal);
+  for (const [i, screen] of withoutChrome(r.screens, now).entries()) {
     for (const card of findCards(screen, now)) {
       const o = readCard(card, now);
       if (!o) continue;
       const key = tokens(`${o.t} ${o.u}`).join(' ');
+      if (!personal[i] && !card.lines.some((l) => ACTIVATE.test(l.text))) open.add(key);
       const prev = best.get(key);
       // Карта, отрязана от ръба на екрана, има по-малко надписи: печели най-пълната.
       if (!prev || card.lines.length > prev.n) best.set(key, { o, n: card.lines.length });
@@ -338,7 +354,7 @@ export function parseRead(r: ReadResult): ReadOffer[] {
       best.delete(k);
     }
   }
-  return [...best.values()].map((x) => x.o);
+  return [...best].map(([key, x]) => (open.has(key) ? x.o : { ...x.o, own: true }));
 }
 
 // ------------------------------------------------------------ връзка с каталога

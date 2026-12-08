@@ -15,12 +15,13 @@ import type { BasketItem, Settings } from './types';
  * потребител решават правилата в базата (supabase/schema.sql), не ключът.
  * Тайният ключ (service_role) никога не влиза в приложението.
  *
- * Ако двете стойности са празни, приложението работи без акаунт — кошницата е само на телефона.
+ * Без extra.accounts приложението работи без акаунт — кошницата е само на телефона. Споделянето на офертите
+ * (share.ts) ползва същия проект и не иска вход.
  */
-const extra = (Constants.expoConfig?.extra ?? {}) as { supabaseUrl?: string; supabaseKey?: string };
+const extra = (Constants.expoConfig?.extra ?? {}) as { supabaseUrl?: string; supabaseKey?: string; accounts?: boolean };
 
 export const cloud: SupabaseClient | null =
-  extra.supabaseUrl && extra.supabaseKey
+  extra.accounts && extra.supabaseUrl && extra.supabaseKey
     ? createClient(extra.supabaseUrl, extra.supabaseKey, {
         auth: {
           storage: AsyncStorage,

@@ -67,7 +67,8 @@
     "extra": {
       "dataUrl": "https://kr1sko.github.io/koshnica/v1",
       "supabaseUrl": "",
-      "supabaseKey": ""
+      "supabaseKey": "",
+      "accounts": false
     }
   }
 }
