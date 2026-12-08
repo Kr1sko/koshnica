@@ -5,7 +5,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 import { C, Card, ChainBadge, Empty, ProductImage, TruthNote } from '@/components/ui';
 import { groupEmoji } from '@/lib/groups';
 import { cardLabel, CHAIN_NOTE } from '@/lib/chains';
-import { bestTotal, eur, weekRanges, type Deal, type Week } from '@/lib/deals';
+import { bestTotal, eur, promoLabel, weekRanges, type Deal, type Week } from '@/lib/deals';
 import { useApp } from '@/lib/store';
 
 type Mode = 'store' | 'item';
@@ -42,7 +42,7 @@ function DealRow({ d, showChain, showItem }: { d: Deal; showChain?: boolean; sho
       <View style={{ alignItems: 'flex-end' }}>
         <Text style={styles.newPrice}>{eur(o.price)}</Text>
         {o.regular != null ? <Text style={styles.oldPrice}>{eur(o.regular)}</Text> : null}
-        <Text style={[styles.pct, o.truth?.verdict === 'fake' && styles.pctFake]}>−{o.discount}%</Text>
+        <Text style={[styles.pct, o.truth?.verdict === 'fake' && styles.pctFake]}>{promoLabel(o)}</Text>
       </View>
     </View>
   );
@@ -102,10 +102,17 @@ export default function DealsScreen() {
             <Text style={styles.sumTitle}>
               {wd.byItem.size} от {basket.length} продукта в кошницата са в промоция
             </Text>
-            <Text style={styles.sumText}>
-              Ако купиш всеки на най-добрата цена, спестяваш до {eur(bestTotal(wd.byItem))} за месечното количество
-              {hasHistory ? ' (спрямо цените, които се плащат обикновено).' : '.'}
-            </Text>
+            {bestTotal(wd.byItem) >= 0.01 ? (
+              <Text style={styles.sumText}>
+                Ако купиш всеки на най-добрата цена, спестяваш до {eur(bestTotal(wd.byItem))} за месечното количество
+                {hasHistory ? ' (спрямо цените, които се плащат обикновено).' : '.'}
+              </Text>
+            ) : null}
+            {[...wd.byItem.values()].some((ds) => ds.some((d) => promoLabel(d.offer) === 'в брошурата')) ? (
+              <Text style={styles.sumText}>
+                „В брошурата“: магазинът не е обявил старата цена, затова не знаем с колко е намалено.
+              </Text>
+            ) : null}
             {fakeCount ? (
               <Text style={styles.sumText}>
                 ⚠ {fakeCount} {fakeCount === 1 ? 'промоция не е истинска' : 'промоции не са истински'}: цената е като
@@ -133,7 +140,7 @@ export default function DealsScreen() {
                   <View style={styles.storeHead}>
                     <ChainBadge chain={s.chain} />
                     <Text style={styles.storeCount}>
-                      {s.deals.length} {s.deals.length === 1 ? 'продукт' : 'продукта'} · −{eur(s.saving)}
+                      {s.deals.length} {s.deals.length === 1 ? 'продукт' : 'продукта'}{s.saving >= 0.01 ? ` · −${eur(s.saving)}` : ''}
                     </Text>
                   </View>
                   {CHAIN_NOTE[s.chain] ? <Text style={styles.note}>{CHAIN_NOTE[s.chain]}</Text> : null}
@@ -156,7 +163,7 @@ export default function DealsScreen() {
                 ))}
           <Text style={styles.footnote}>
             Източници: брошурите на веригите и kolkostruva.bg (КЗП). Цените от брошурите са национални, а тези от КЗП са за
-            твоя град. В отделен обект може да се различават. Брошурите на Billa се четат с AI, затова при голяма разлика
+            твоя град. В отделен обект може да се различават. Брошурите на Billa и листовките на Lidl се четат с AI, затова при голяма разлика
             провери цената в брошурата.
           </Text>
         </>

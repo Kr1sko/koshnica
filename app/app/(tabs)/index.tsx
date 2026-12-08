@@ -3,7 +3,7 @@ import { Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
 
 import { C, Card, ChainBadge, DiscountPill, Empty, Icon, ICONS, ProductImage, staleStyle } from '@/components/ui';
 import { cardLabel, chainLabel } from '@/lib/chains';
-import { eur } from '@/lib/deals';
+import { eur, promoLabel } from '@/lib/deals';
 import { groupEmoji, GROUPS, type GroupId } from '@/lib/groups';
 import { stockUp } from '@/lib/history';
 import { useApp } from '@/lib/store';
@@ -173,7 +173,7 @@ export default function BasketScreen() {
                         {eur(now.cost)}
                       </Text>
                       {now.promo && now.promo.truth?.verdict !== 'fake' ? (
-                        <DiscountPill pct={now.promo.truth ? now.promo.truth.real : now.promo.discount} />
+                        <DiscountPill text={promoLabel(now.promo, true)} />
                       ) : null}
                     </View>
                   ) : null}

@@ -16,7 +16,7 @@ import { ALL_APPS, loadStore } from './appsync';
 import { chainLabel } from './chains';
 import { compareBasket, type BasketCompare } from './compare';
 import { loadData, type DataBundle } from './data';
-import { computeDeals, enabledChains, eur, productsForItem, typicalSize, type AllDeals } from './deals';
+import { computeDeals, enabledChains, eur, productsForItem, promoLabel, typicalSize, type AllDeals } from './deals';
 import { indexCatalog } from './search';
 import type { BasketItem, Settings } from './types';
 
@@ -33,12 +33,12 @@ export type Message = { title: string; body: string };
 export function dealsMessage(basket: BasketItem[], deals: AllDeals, cmp: BasketCompare | null): Message | null {
   if (!basket.length) return null;
   // Тази седмица + следващата (брошурите излизат в четвъртък), без фалшивите промоции.
-  const best = new Map<string, { title: string; chain: string; pct: number; saving: number; stock: boolean }>();
+  const best = new Map<string, { title: string; chain: string; pct: string; saving: number; stock: boolean }>();
   for (const w of ['now', 'next'] as const) {
     for (const [id, ds] of deals[w].byItem) {
       const d = ds.find((x) => x.offer.truth?.verdict !== 'fake');
       if (!d) continue;
-      const pct = d.offer.truth ? d.offer.truth.real : d.offer.discount;
+      const pct = promoLabel(d.offer, true);
       const prev = best.get(id);
       if (!prev || d.saving > prev.saving) {
         best.set(id, { title: d.item.title, chain: d.offer.c, pct, saving: d.saving, stock: d.stock });
@@ -51,7 +51,7 @@ export function dealsMessage(basket: BasketItem[], deals: AllDeals, cmp: BasketC
   if (!list.length) return store ? { title: 'Цените за седмицата', body: cheapest } : null;
   const top = list
     .slice(0, 3)
-    .map((x) => `${x.stock ? '📦 ' : ''}${x.title} −${x.pct}% в ${chainLabel(x.chain)}`)
+    .map((x) => `${x.stock ? '📦 ' : ''}${x.title} ${x.pct === 'в брошурата' ? 'е в брошурата' : x.pct} ${x.pct === 'в брошурата' ? 'на' : 'в'} ${chainLabel(x.chain)}`)
     .join(', ');
   const more = list.length > 3 ? ` и още ${list.length - 3}` : '';
   return {
@@ -73,17 +73,19 @@ export async function notifyNewDeals(basket: BasketItem[], deals: AllDeals): Pro
   const knownItems = new Set(seen.items);
   const now = Date.now();
   const sigs = { ...seen.sigs };
-  const fresh: { text: string; saving: number }[] = [];
+  const fresh: { text: string; saving: number; unknown: boolean }[] = [];
   for (const [id, ds] of deals.now.byItem) {
     const d = ds.find((x) => x.offer.truth?.verdict !== 'fake');
     if (!d) continue;
     const pct = d.offer.truth ? d.offer.truth.real : d.offer.discount;
-    if (pct < 10) continue;
+    // Без обявена стара цена не знаем процента, но офертата е нова — съобщаваме само цената.
+    const unknown = d.offer.regular == null && !d.offer.truth && !d.offer.discount;
+    if (pct < 10 && !unknown) continue;
     const sig = `${id}|${d.offer.c}|${d.offer.price.toFixed(2)}`;
     if (!(sig in sigs) && knownItems.has(id)) {
       fresh.push({
-        text: `${d.stock ? '📦 ' : ''}${d.item.title}: ${eur(d.offer.price)} (−${pct}%) в ${chainLabel(d.offer.c)}`,
-        saving: d.saving,
+        text: `${d.stock ? '📦 ' : ''}${d.item.title}: ${eur(d.offer.price)} (${promoLabel(d.offer, true)}) в ${chainLabel(d.offer.c)}`,
+        saving: d.saving, unknown,
       });
     }
     sigs[sig] = now;
@@ -96,7 +98,9 @@ export async function notifyNewDeals(basket: BasketItem[], deals: AllDeals): Pro
   const more = fresh.length > 5 ? `\nи още ${fresh.length - 5}` : '';
   await Notifications.scheduleNotificationAsync({
     content: {
-      title: fresh.length === 1 ? 'Намаление от кошницата' : `${fresh.length} нови намаления от кошницата`,
+      title: fresh.some((x) => x.unknown)
+        ? fresh.length === 1 ? 'Оферта за продукт от кошницата' : `${fresh.length} нови оферти за кошницата`
+        : fresh.length === 1 ? 'Намаление от кошницата' : `${fresh.length} нови намаления от кошницата`,
       body: fresh.slice(0, 5).map((x) => x.text).join('\n') + more,
       data: { url: '/deals' },
     },

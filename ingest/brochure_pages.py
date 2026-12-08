@@ -2,10 +2,11 @@
 
     python ingest/brochure_pages.py            # Billa
     python ingest/brochure_pages.py --check    # само казва дали има нова брошура
-    python ingest/brochure_pages.py --all      # и предстоящата брошура, и каталозите (записват се в ai/billa-<име>.json)
+    python ingest/brochure_pages.py --all      # всичко непрочетено: брошурите и каталозите на BILLA, листовките на Lidl
+                                               # (всяка се записва в своя файл: ai/<верига>-<id>.json)
 
 Страниците отиват в ingest/cache/pages/<верига>/<идентификатор>/pNN.jpg.
-След това Claude Code ги чете и записва ingest/ai/<верига>.json (виж README).
+След това Claude Code ги чете по правилата в ingest/ai/README.md, а ai_build.py ги проверява и сглобява.
 `brochures.py` взима офертите от там.
 
 Fantastico (FlippingBook) още не се сваля автоматично: страниците му са зад подписани адреси.
@@ -30,6 +31,11 @@ def get(url: str) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "bg-BG,bg;q=0.9"})
     with urllib.request.urlopen(req, timeout=90) as r:
         return r.read()
+
+
+def save_info(folder: Path, info: dict) -> None:
+    """За ai_build.py: от коя брошура са страниците."""
+    (folder / "info.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 SITE = "https://www.billa.bg"
@@ -93,16 +99,64 @@ def billa(check: bool = False, everything: bool = False) -> dict:
                             time.sleep(0.3)
                         n += 1
                 info["pages"] = n
+                save_info(folder, info)
             out.append(info)
     return {"billa": out}
+
+
+LIDL_LIST = "https://www.lidl.bg/c/broshura/s10020060"
+LIDL_FLYER = "https://endpoints.leaflets.schwarz/v4/flyer?flyer_identifier={}&region_id=0&region_code=0"
+
+
+def lidl(check: bool = False) -> dict:
+    """Листовките от lidl.bg. Сайтът дава структурирано само ~50 оферти; останалите са в страниците.
+
+    До страниците се записва pages.json: номер и описание на всяка („alt“), за да се прескочат
+    дрехите и инструментите, без да се отварят.
+    """
+    page = get(LIDL_LIST).decode("utf-8", "replace")
+    slugs = list(dict.fromkeys(re.findall(r'href="[^"]*/l/bg/broshura/([^/"]+)/', page)))
+    if not slugs:
+        raise RuntimeError("не намирам листовките на lidl.bg/c/broshura")
+    out, known, today = [], read_ids("lidl"), date.today().isoformat()
+    for slug in slugs:
+        fl = json.loads(get(LIDL_FLYER.format(slug)))["flyer"]
+        frm, to = fl["offerStartDate"], fl["offerEndDate"]
+        if to < today:
+            continue
+        # „koshnica“ и „traino“ са постоянни адреси с ново съдържание, затова срокът е част от името.
+        ident = f"{slug.strip('-')}_{frm}_{to}"
+        folder = HERE / "cache" / "pages" / "lidl" / ident
+        pages = [p for p in fl["pages"] if p.get("zoom") or p.get("image")]
+        info = {"chain": "lidl", "id": ident, "title": f"{fl['title']} — {fl['name']}",
+                "url": f"https://www.lidl.bg/l/bg/broshura/{slug}/ar/0", "from": frm, "to": to,
+                "folder": str(folder), "already_read": ident in known, "pages": len(pages),
+                # Листовка за рецепти и състав няма цени.
+                "priced_pages": sum("€" in (p.get("keyWords") or "") for p in pages)}
+        if not check and not info["already_read"] and info["priced_pages"]:
+            folder.mkdir(parents=True, exist_ok=True)
+            for p in pages:
+                f = folder / f"p{p['number']:02d}.jpg"
+                if not f.exists() or f.stat().st_size == 0:
+                    f.write_bytes(get(p.get("zoom") or p["image"]))
+                    time.sleep(0.3)
+            (folder / "pages.json").write_text(json.dumps(
+                [{"page": p["number"], "alt": p.get("altText") or ""} for p in pages],
+                ensure_ascii=False, indent=1), encoding="utf-8")
+            save_info(folder, info)
+        out.append(info)
+    return {"lidl": out}
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="само провери, без да сваляш")
-    ap.add_argument("--all", action="store_true", help="и предстоящата брошура, и каталозите")
+    ap.add_argument("--all", action="store_true", help="и предстоящата брошура и каталозите на BILLA, и листовките на Lidl")
     args = ap.parse_args()
-    print(json.dumps(billa(args.check, args.all), ensure_ascii=False, indent=2))
+    found = billa(args.check, args.all)
+    if args.all:
+        found |= lidl(args.check)
+    print(json.dumps(found, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

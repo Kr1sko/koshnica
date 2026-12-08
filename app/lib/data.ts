@@ -4,7 +4,7 @@ import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
 import { withAppOffers } from './appsync';
-import { complete } from './clean';
+import { brochureRegular, complete } from './clean';
 import type { Brochures, CatalogItem, City, CityPrice, LastSeen, Meta, Promo } from './types';
 import type { Stats } from './history';
 
@@ -104,10 +104,14 @@ type Cached<T> = { generated: string; value: T };
 /** Взима данните и добавя офертите, прочетени от приложенията на магазините на този телефон. */
 export async function loadData(city: string): Promise<DataBundle> {
   const d = await loadPublic(city);
+  const offers = complete(d.brochures.offers, 't');
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   return withAppOffers({
     ...d,
+    prices: [...d.prices, ...brochureRegular(offers, d.prices, today)],
     catalog: complete(d.catalog, 'n'),
-    brochures: { ...d.brochures, offers: complete(d.brochures.offers, 't') },
+    brochures: { ...d.brochures, offers },
     last: complete(d.last, 't'),
   });
 }

@@ -171,8 +171,9 @@ def lidl(delay: float = 0.7) -> list[dict]:
 #    "items": [{"brand": "ВЕРЕЯ", "name": "Кисело мляко 4,5%", "size": "400 г", "price": 0.69,
 #               "old": 0.95, "discount": 27, "card": false, "per": false, "note": "",
 #               "from": "2026-12-03", "to": "2026-12-09", "page": 2}]}
+# „card_price“ (по избор): цената с карта, когато „price“ важи за всички. Правилата за четене: ai/README.md.
 AI_DIR = Path(__file__).resolve().parent / "ai"
-AI_CARDS = {"billa": "billa_card", "fantastico": "fantastico_card"}
+AI_CARDS = {"billa": "billa_card", "fantastico": "fantastico_card", "lidl": "lidl_plus"}
 
 _LAT = dict(zip("абвгдежзийклмнопрстуфхцчшщъьюя",
                 ["a", "b", "v", "g", "d", "e", "j", "z", "i", "i", "k", "l", "m", "n", "o", "p", "r", "s", "t",
@@ -218,9 +219,12 @@ def _nums(s: str) -> set[str]:
     return {n.replace(",", ".") for n in re.findall(r"\d+(?:[.,]\d+)?", s)}
 
 
-def _match(it: dict, cands: list[tuple[dict, list[str], tuple | None, set[str]]]) -> dict | None:
+def _match(it: dict, cands: list[tuple[dict, list[str], tuple | None, set[str]]], by_price: bool = False) -> dict | None:
     """Продуктът от каталога, ако съвпадението е сигурно: всички думи и числа от брошурата
-    присъстват в името му и грамажът е същият. Иначе None (офертата остава самостоятелна)."""
+    присъстват в името му и грамажът е същият. Иначе None (офертата остава самостоятелна).
+
+    by_price: Lidl подава в КЗП имена без грамаж. Тогава размерът се потвърждава от цената
+    (обичайната в листовката е тази в каталога), иначе 450 мл би минало за 1,35 л."""
     text = f"{it.get('brand', '')} {it.get('name', '')}"
     want, nums = _words(text), _nums(text)
     size_txt = it.get("size") or ""
@@ -234,6 +238,10 @@ def _match(it: dict, cands: list[tuple[dict, list[str], tuple | None, set[str]]]
             continue
         if size and psize and abs(size[0] - psize[0]) > 0.02 * size[0]:
             continue
+        if by_price and not (size and psize):
+            known = [x for x in (it.get("old"), it.get("price"), it.get("card_price")) if x]
+            if not any(abs(prod["p"] - x) < 0.015 for x in known):
+                continue
         cov = sum(any(x[:5] == w[:5] for w in want) for x in words) / max(1, len(words))
         if cov > best_cov:
             best, best_cov = prod, cov
@@ -263,19 +271,24 @@ def ai_offers(cid: str) -> list[dict]:
             continue
         # Грамажът отива в „u“; приложението го показва след заглавието.
         title = " ".join(x for x in (it.get("brand", "").strip(), it["name"].strip()) if x)
-        prod = _match(it, cands)
+        prod = _match(it, cands, by_price=cid == "lidl")
         matched += prod is not None
         k = prod["k"] if prod else "ai-" + re.sub(r"[^a-z0-9]+", "-", _phon(f"{title} {it.get('size', '')}")).strip("-")[:60]
-        op = r2(it.get("old"))
-        card = bool(it.get("card"))
+        # Обикновената цена (малката опаковка до офертата) е потвърдена цена, но не и промоция.
+        reg = bool(it.get("regular"))
+        op = price if reg else r2(it.get("old"))
+        both = r2(it.get("card_price"))  # има и цена за всички, и по-ниска с карта
+        card = bool(it.get("card")) and both is None
+        pct = lambda x: it.get("discount") if both is None and it.get("discount") else (round(100 * (1 - x / op)) if op and not reg else None)
         out.append({
             "c": cid, "k": k, "t": title, "u": "кг" if it.get("per") else (it.get("size") or ""),
             "p": None if card else price, "op": op,
-            "d": None if card else (it.get("discount") or (round(100 * (1 - price / op)) if op else None)),
-            "card": AI_CARDS.get(cid) if card else None, "cp": price if card else None,
-            "cd": (it.get("discount") or (round(100 * (1 - price / op)) if op else None)) if card else None,
+            "d": None if card else pct(price),
+            "card": AI_CARDS.get(cid) if card or both else None, "cp": price if card else both,
+            "cd": pct(price) if card else pct(both) if both else None,
             "from": it["from"], "to": it["to"],
             "cat": "", "img": None, "note": it.get("note") or "", "ai": True,
+            **({"reg": True} if reg else {}),
         })
     print(f"  {cid}: AI оферти {len(out)}, свързани с каталога {matched}, от {len(docs)} брошури")
     return _merge(out)
@@ -298,10 +311,39 @@ def _merge(offers: list[dict]) -> list[dict]:
     return out
 
 
+def lidl_all() -> list[dict]:
+    """Офертите от сайта (точни) + листовките, прочетени с AI. Ако офертата е и на двете места, остава тази от сайта."""
+    site = lidl()
+    try:
+        read = ai_offers("lidl")
+    except FileNotFoundError:
+        return site
+    by: dict[tuple, list[dict]] = {}
+    for s in site:
+        by.setdefault((s["p"], s["cp"], s["op"]), []).append(s)
+    codes = {s["k"]: s for s in site}
+
+    def same(o: dict) -> dict | None:
+        """Същият код, или същите цени, срок и поне една дума от името."""
+        over = lambda s: (s["from"] or "") <= o["to"] and (s["to"] or "9999") >= o["from"]
+        if o["k"] in codes and over(codes[o["k"]]):
+            return codes[o["k"]]
+        words = {w[:5] for w in _words(o["t"])}
+        hits = [(len(words & {w[:5] for w in _words(s["t"])}), s) for s in by.get((o["p"], o["cp"], o["op"]), []) if over(s)]
+        n, best = max(hits, key=lambda h: h[0], default=(0, None))
+        return best if n else None
+
+    pairs = [(o, same(o)) for o in read]
+    new = [o for o, s in pairs if s is None]
+    found = {s["k"] for _, s in pairs if s}
+    print(f"  lidl: от сайта {len(site)} (и в листовките: {len(found)}), от листовките още {len(new)}")
+    return site + new
+
+
 HERE_DATA = Path(__file__).resolve().parent.parent / "data" / "v1"
 
 READERS = {
-    "kaufland": kaufland, "lidl": lidl,
+    "kaufland": kaufland, "lidl": lidl_all,
     "billa": lambda: ai_offers("billa"), "fantastico": lambda: ai_offers("fantastico"),
 }
 

@@ -77,10 +77,10 @@ export function ProductImage({ uri, fallback, size = 44 }: { uri?: string; fallb
 }
 
 /** Червен етикет за отстъпка: „−27%“. */
-export function DiscountPill({ pct }: { pct: number }) {
+export function DiscountPill({ text }: { text: string }) {
   return (
     <View style={styles.pill}>
-      <Text style={styles.pillText}>−{pct}%</Text>
+      <Text style={styles.pillText}>{text}</Text>
     </View>
   );
 }

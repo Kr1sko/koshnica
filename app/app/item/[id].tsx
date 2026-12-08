@@ -5,7 +5,7 @@ import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextI
 import { Button, C, ChainBadge, Icon, ICONS, ProductImage, StaleNote, staleStyle, TruthNote } from '@/components/ui';
 import { chainLabel } from '@/lib/chains';
 import { compareBasket, type PricePoint } from '@/lib/compare';
-import { eur, productsForItem, typicalSize } from '@/lib/deals';
+import { eur, productsForItem, promoLabel, typicalSize } from '@/lib/deals';
 import { groupEmoji, GROUPS } from '@/lib/groups';
 import { stockUp } from '@/lib/history';
 import { matches, search, tokens, type IndexedItem } from '@/lib/search';
@@ -174,7 +174,7 @@ export default function ItemScreen() {
             {!fits ? <Text style={styles.price}>друга разфасовка</Text> : null}
             {promo ? (
               <Text style={styles.promo}>
-                сега {eur(promo.price)} (−{promo.discount}%){promo.card ? ' с карта' : ''}
+                сега {eur(promo.price)} ({promoLabel(promo)}){promo.card ? ' с карта' : ''}
               </Text>
             ) : null}
             {p.src === 'brochure' ? <Text style={styles.price}>от брошура</Text> : null}
@@ -229,7 +229,7 @@ export default function ItemScreen() {
                     <Text style={styles.price}>
                       {eur(pt.price)}
                       {pt.unit != null && pt.size && !pt.size.loose ? ` · ${eur(pt.unit)}/${unitLabel(pt.size.u)}` : ''}
-                      {pt.promo ? ` · промоция −${pt.promo.discount}%${pt.promo.card ? ' с карта' : ''}` : ''}
+                      {pt.promo ? ` · ${pt.promo.discount || pt.promo.truth ? `промоция ${promoLabel(pt.promo)}` : 'в брошурата'}${pt.promo.card ? ' с карта' : ''}` : ''}
                       {pt.approx ? ' · грамажът не е посочен, сметнат като търсения' : ''}
                     </Text>
                     <StaleNote stale={pt.stale} />

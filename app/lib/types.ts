@@ -79,6 +79,7 @@ export type BrochureOffer = {
   img?: string;
   note?: string; // „при покупка на 2 бр.“ и т.н.
   ai?: boolean; // прочетено от страниците на брошурата с AI
+  reg?: boolean; // обикновената цена, казана в брошурата (op = p) — потвърдена, но не е промоция
 };
 
 export type Brochures = {

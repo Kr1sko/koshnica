@@ -7,7 +7,7 @@ import { groupEmoji } from '@/lib/groups';
 import { CHAIN_NOTE, chainLabel } from '@/lib/chains';
 import { twoStorePlan, type TwoStorePlan } from '@/lib/advice';
 import type { BasketCompare, StoreTotal } from '@/lib/compare';
-import { eur, weekRanges, type Week } from '@/lib/deals';
+import { eur, promoLabel, weekRanges, type Week } from '@/lib/deals';
 import { useApp } from '@/lib/store';
 import { sizeLabel, unitLabel } from '@/lib/units';
 
@@ -81,7 +81,7 @@ function StoreCard({ s, cheapest, open, onToggle, count, regular }: {
                   <Text style={styles.meta}>
                     {item.size ? sizeLabel({ ...item.size, q: item.size.q * item.qty }) : `× ${item.qty}`}
                   </Text>
-                  {point.promo ? <Text style={styles.pct}>−{point.promo.discount}%</Text> : null}
+                  {point.promo ? <Text style={styles.pct}>{promoLabel(point.promo)}</Text> : null}
                 </View>
               </Pressable>
             ))}
@@ -194,7 +194,7 @@ function ByItem({ cmp }: { cmp: BasketCompare }) {
                         ]}>
                         {eur(pt.cost)}
                       </Text>
-                      {pt.promo ? <Text style={styles.pct}>−{pt.promo.discount}%</Text> : null}
+                      {pt.promo ? <Text style={styles.pct}>{promoLabel(pt.promo)}</Text> : null}
                     </View>
                   </View>
                 ))}

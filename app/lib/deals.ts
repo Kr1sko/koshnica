@@ -71,10 +71,12 @@ export function brochureOffer(o: BrochureOffer, catalogPrice: number | null, car
   }
   if (!candidates.length) return null;
   const best = candidates.reduce((a, b) => (b.price < a.price ? b : a));
-  if (regular == null || best.price >= regular) return null; // няма реална отстъпка
+  // „Акция 17.99 €“ без стара цена: цената важи, но с колко е намалена, не знаем — и не го твърдим.
+  const claimed = (best.card ? o.cd : o.d) ?? 0;
+  if (o.reg || (regular != null && best.price >= regular)) return null; // няма реална отстъпка
   return {
     c: o.c, k: o.k, price: best.price, regular, card: best.card,
-    discount: Math.round(100 * (1 - best.price / regular)),
+    discount: regular != null ? Math.round(100 * (1 - best.price / regular)) : claimed,
     source: 'brochure', from: o.from, to: o.to, unit: o.u, note: o.note || undefined, ai: o.ai,
   };
 }
@@ -152,7 +154,9 @@ export function computeDeals(
   for (const p of promos) if (enabled.has(p.c)) put('now', kzpOffer(p));
   for (const b of brochures) {
     if (!enabled.has(b.c)) continue;
-    const o = brochureOffer(b, byKey.get(refKey(b))?.p ?? null, cards);
+    // Обичайната цена е само от КЗП или онлайн каталога: при продукт, познат само от брошурата, p е самата оферта.
+    const prod = byKey.get(refKey(b));
+    const o = brochureOffer(b, prod?.src === 'kzp' ? prod.p : null, cards);
     if (!o) continue;
     for (const w of ['now', 'next'] as Week[]) if (overlaps(ranges[w], b.from, b.to)) put(w, o);
   }
@@ -200,6 +204,12 @@ export function bestTotal(byItem: Map<string, Deal[]>) {
   let s = 0;
   for (const deals of byItem.values()) s += Math.max(...deals.map((d) => d.saving));
   return s;
+}
+
+/** „−35%“, а ако магазинът не е обявил стара цена и нямаме история — „в брошурата“. */
+export function promoLabel(o: Offer, real = false): string {
+  const pct = o.truth && (real || !o.discount) ? o.truth.real : o.discount;
+  return pct > 0 ? `−${pct}%` : 'в брошурата';
 }
 
 export const eur = (v: number) => `€${v.toFixed(2)}`;
