@@ -26,7 +26,8 @@ import java.util.Locale;
 /**
  * Измислен магазин само за проверката на емулатор. Събира различните подредби, които четецът трябва да познае сам:
  *  - „Брошура“: меню с категории (като Ф Клуб), в „Напитки“ има още едно меню; оферти 0..59
- *  - „Каталози“: корици със срок; страници, които се разлистват настрани (60..75), брошура само от снимки, връзка към друго приложение
+ *  - „Каталози“: корици със срок; страници, които се разлистват настрани (60..75) и зареждат офертите със закъснение,
+ *    брошура само от снимки (сменя се само номерът на страницата), връзка към друго приложение
  *  - „Ваучери“: списък (76..87), в който не бива да се натиска нищо
  *  - „Седмични оферти“: вход само на началния екран (88..93)
  */
@@ -37,11 +38,12 @@ public class Main extends Activity {
     "Готови храни", "Замразени храни", "Месни продукти и риба", "Млечни продукти и яйца", "Напитки",
     "Козметика/лична грижа", "За дома и офиса", "Основни храни и консерви", "Плодове и зеленчуци",
     "Био и специализирани храни", "Хлебни изделия", "Храни за животни", "За бебето и детето", "Сладко и солено",
-    "Активирай всички", "Алкохол", "Перилни и почистващи",
+    "Активирай всички", "Алкохол", "Перилни и почистващи", "Кафетерия",
   };
-  static final int EMPTY = 3, TRAP = 14;
+  static final int EMPTY = 3, TRAP = 14, STUBBORN = 17; // „Кафетерия“ се отваря чак от третия път
+  int stubborn;
   // Козметика с превъртане, перилни с превъртане, останалите по малко.
-  static final int[] COUNT = {3, 2, 2, 0, 3, 18, 2, 3, 1, 2, 2, 1, 2, 3, 0, 2, 14};
+  static final int[] COUNT = {3, 2, 2, 0, 3, 16, 2, 3, 1, 2, 2, 1, 2, 3, 0, 2, 14, 2};
 
   static final String[] DRINKS = {"Вода", "Сокове", "Кафе и чай", "Бира"};
   static final int DRINKS_CAT = 4;
@@ -162,6 +164,7 @@ public class Main extends Activity {
       Log.e("TestShop", "ЗАБРАНЕНО: " + CATS[id]);
       return;
     }
+    if (id == STUBBORN && ++stubborn < 3) return;
     Log.i("TestShop", "отворена " + CATS[id]);
     if (id == DRINKS_CAT) {
       go(this::menu);
@@ -215,14 +218,19 @@ public class Main extends Activity {
       }
     };
     p.setOrientation(LinearLayout.VERTICAL);
+    p.addView(text((n + 1) + " / 8", 12));
+    int mine = ++page;
     if (pictures) {
       ImageView img = new ImageView(this);
       img.setBackgroundColor(Color.rgb(200, 40 + 20 * n, 60));
       img.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
       p.addView(img, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     } else {
-      p.addView(card(60 + 2 * n));
-      p.addView(card(61 + 2 * n));
+      new Handler().postDelayed(() -> {
+        if (page != mine) return;
+        p.addView(card(60 + 2 * n));
+        p.addView(card(61 + 2 * n));
+      }, 1800);
     }
     show(pictures ? "Коледен" : "Седмичен", p);
   }

@@ -36,6 +36,13 @@ object ScreenLook {
 
   // „03.12“ е и дата, затова число с точка се брои за цена само с валута до него.
   private val PRICE = Regex("""\d\s*(?:€|лв|eur)|€\s*\d|\d\s*%|^\d{1,3},\d{2}$|^(?:€|лв\.?)$""", RegexOption.IGNORE_CASE)
+  /** „2-3 / 66“, „стр. 4 от 20“, „Page 5“: при страници-снимки само това се сменя. */
+  private val PAGE = Regex(
+    """^\s*(?:стр(?:аница|\.)?\s*|page\s*)?\d{1,3}(?:\s*[-–]\s*\d{1,3})?\s*(?:/|от|of)\s*\d{1,3}\s*$|(?:page|position is|страница|стр\.)\s*\d{1,3}(?:\s*[-–]\s*\d{1,3})?(?!\d)""",
+    RegexOption.IGNORE_CASE,
+  )
+  /** Бутонът за разлистване, ако плъзгането не помага. Името трябва да съвпада цяло. */
+  private val NEXT = setOf("nextpage", "следващастраница", "следваща")
   private val DATE = Regex("""\d{1,2}\s*\.\s*\d{1,2}""")
   private const val MAX_NODES = 4000
 
@@ -59,7 +66,16 @@ object ScreenLook {
     val sig: Set<String>,
     /** Голяма снимка или вградена страница — брошура без текст. */
     val picture: Boolean,
-  )
+    /** Надписите в горната част: там стои заглавието на отворената категория. */
+    val top: Set<String>,
+    val next: Tile?,
+    /** Къде започва долното меню на приложението. */
+    val navTop: Int,
+    page: List<String>,
+  ) {
+    /** Надписите и номерът на страницата: сменят се при разлистване. */
+    val face: Set<String> = sig + page
+  }
 
   private class Entry(val text: String, val box: Rect, val order: Int, val click: Click?)
 
@@ -120,6 +136,10 @@ object ScreenLook {
       sections(all, screenHeight),
       if (isMenu) menu!!.map { it.first }.filter { !DENY.containsMatchIn(it.label) }.distinctBy { it.key }.sortedWith(compareBy({ it.box.top }, { it.box.left })) else null,
       priced, pager, all.map { key(it.text) }.toSet(), picture,
+      all.filter { it.box.centerY() < screenHeight * 0.25 }.map { key(it.text) }.toSet(),
+      all.firstOrNull { key(it.text) in NEXT && it.click != null }?.let { Tile(it.text, it.box, it.click?.node) },
+      clicks.filter { it.box.centerY() > screenHeight * 0.88 && isNav(it, clicks) }.minOfOrNull { it.box.top } ?: screenHeight,
+      all.filter { PAGE.containsMatchIn(it.text) }.map { "#" + it.text },
     )
   }
 

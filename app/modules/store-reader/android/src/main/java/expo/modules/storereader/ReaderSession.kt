@@ -25,6 +25,9 @@ object ReaderSession {
   /** Обхождане: прочетените места като път („брошура/напитки/вода“), за да продължи след „Стоп“. */
   val visited = HashSet<String>()
   val missed = LinkedHashSet<String>()
+  /** Не се отвориха от първия път: път → (име, брой опити). Опитват се пак накрая. */
+  val failed = LinkedHashMap<String, Pair<String, Int>>()
+  private val trace = ArrayList<String>() // какво е правил четецът, за „Изпрати проба“
   val images = LinkedHashSet<String>() // само снимки, без текст
   val sections = HashSet<String>() // видените входове, и тези, които ги има само на началния екран
   var opens = 0
@@ -59,12 +62,18 @@ object ReaderSession {
     last = ""
     visited.clear()
     missed.clear()
+    failed.clear()
+    trace.clear()
     images.clear()
     sections.clear()
     opens = 0
     cats = JSONArray()
     complete = false
     walked = false
+  }
+
+  fun note(s: String) {
+    if (trace.size < 400) trace.add("${(SystemClock.elapsedRealtime() - armedAt) / 1000}s ${s.take(400)}")
   }
 
   fun newList() = inList.clear()
@@ -103,6 +112,7 @@ object ReaderSession {
       .put("missed", JSONArray(missed.toList()))
       .put("images", JSONArray(images.toList()))
       .put("complete", complete)
+      .put("trace", JSONArray(trace))
       .put("screens", screens)
     val f = file(context, p)
     f.parentFile?.mkdirs()

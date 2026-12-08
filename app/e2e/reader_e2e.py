@@ -102,6 +102,10 @@ if "ЗАБРАНЕНО" in trace:
     sys.exit("Четецът е натиснал нещо, което не бива")
 if "пропуснати=[]" not in end or "цяло=true" not in end or "снимки=[Коледен" not in end:
     sys.exit("Обхождането не е пълно")
+if not re.search(r"място Седмичен.*: страници=8 .*с цени=8 от 8", trace) or not re.search(r"място Коледен.*: страници=[4-8] ", trace):
+    sys.exit("Страниците не са разлистени, както трябва")
+if "отворена Кафетерия" not in trace:
+    sys.exit("Няма втори опит за категорията, която не се отвори")
 xy = wait("бутонът „Готово“", lambda: log(r"бутон DONE stop (\d+) (\d+)"), 20)
 shot("4-done")
 tap(xy)
