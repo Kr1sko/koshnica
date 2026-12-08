@@ -48,7 +48,7 @@ object ScreenLook {
 
   fun key(s: String) = s.lowercase().filter { it.isLetter() }
 
-  private val BROCHURE = Regex("брошур|листовк|каталог|leaflet|brochure|flyer|catalog")
+  private val BROCHURE = Regex("брошур|листовк|катало[гз]|leaflet|brochure|flyer|catalog")
   fun brochure(label: String) = BROCHURE.containsMatchIn(label.lowercase())
 
   fun readOnly(label: String) = READ_ONLY.containsMatchIn(label.lowercase())
