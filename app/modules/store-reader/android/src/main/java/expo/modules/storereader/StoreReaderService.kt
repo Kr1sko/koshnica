@@ -85,6 +85,7 @@ class StoreReaderService : AccessibilityService() {
   private var pages = 0
   private var pricedPages = 0
   private var unpriced = 0 // поред
+  private var fromSite = false // последно отворената е брошура, която идва от сайта
 
   /** Отворено меню с плочки, в което ще се връщаме. */
   private class Menu(val path: String, val label: String) {
@@ -177,6 +178,7 @@ class StoreReaderService : AccessibilityService() {
     main.removeCallbacks(step)
     round++
     opening = false
+    fromSite = false
     stack.clear()
     section = null
     placeLabel = ""
@@ -190,6 +192,7 @@ class StoreReaderService : AccessibilityService() {
     if (l != null && ReaderSession.web > 0 && !l.priced && l.top.any { ScreenLook.brochure(it) }) {
       note("отворена е брошура, която вече я има от сайта")
       capture()
+      fromSite = true
       ReaderSession.images.add("отворената брошура")
       return finishReading()
     }
@@ -783,10 +786,9 @@ class StoreReaderService : AccessibilityService() {
       State.DONE -> {
         val n = ReaderSession.categories
         label?.text = when {
+          fromSite -> "Брошурите ги взимам от сайта, вече имаш ${ReaderSession.web} оферти. Тук няма нужда да се разлиства"
           ReaderSession.missed.isNotEmpty() && ReaderSession.walked ->
             "Не се отвори: ${ReaderSession.missed.joinToString().take(60)}. Отвори я и натисни"
-          n == 0 && ReaderSession.images.isNotEmpty() && ReaderSession.web > 0 ->
-            "Брошурите ги взимам от сайта, вече имаш ${ReaderSession.web} оферти. Тук няма нужда да се разлиства"
           n == 0 && ReaderSession.images.isNotEmpty() -> "Страниците са снимки, няма текст за четене"
           n == 0 -> "Прочетох ${ReaderSession.lines} надписа"
           ReaderSession.complete -> "Прочетох всичко: $n места"
@@ -797,8 +799,7 @@ class StoreReaderService : AccessibilityService() {
       }
     }
     // След брошура, която вече я има, няма „още“: нищо не е останало за четене.
-    val have = s == State.DONE && ReaderSession.web > 0 && ReaderSession.categories == 0 && ReaderSession.images.isNotEmpty()
-    go?.visibility = if (s == State.READING || have) View.GONE else View.VISIBLE
+    go?.visibility = if (s == State.READING || (s == State.DONE && fromSite)) View.GONE else View.VISIBLE
     b.postDelayed({ logButtons() }, 300)
   }
 
