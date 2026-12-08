@@ -298,11 +298,12 @@ function readCard(card: Card, now: Date): ReadOffer | null {
 function withoutChrome(screens: ScreenNode[], now: Date): ScreenNode[] {
   const where = new Map<string, Set<string>>();
   const id = (text: string, n: ScreenNode) => `${text}@${n.b[0]},${n.b[1]}`;
+  // Имена и думите от менюто („Ваучери“), но не „-25%“ и „Валидна до…“: те също се повтарят на едно място, а са от офертата.
+  const fixed = (x: string) => isName(x, now) || (BUTTONS.test(x) && !parseDates(x, now) && !/^(?:валид|важи|оста|до )/i.test(x));
   const cats = new Set(screens.flatMap((s) => (s.k ? [s.k] : [])));
   const scan = (n: ScreenNode, k: string) => {
     for (const x of [n.t, n.d]) {
-      // Само имена: „-25%“ и „Валидна до…“ също се повтарят на едно място, но са част от офертата.
-      if (x && isName(x, now)) where.set(id(x, n), (where.get(id(x, n)) ?? new Set()).add(k));
+      if (x && fixed(x)) where.set(id(x, n), (where.get(id(x, n)) ?? new Set()).add(k));
     }
     n.c?.forEach((c) => scan(c, k));
   };
