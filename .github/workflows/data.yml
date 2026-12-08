@@ -94,6 +94,10 @@ jobs:
       - name: Снимки
         run: python -X utf8 ingest/images.py
 
+      # Запис без име събаря инсталираното приложение: тогава не публикуваме, остават вчерашните данни.
+      - name: Проверка на данните
+        run: python -X utf8 ingest/check.py
+
       # „Входящи“ от снимките са лични — не ги публикуваме.
       - name: Без лични данни
         run: echo '{"generated":"","items":[]}' > data/v1/inbox.json

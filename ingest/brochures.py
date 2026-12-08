@@ -309,6 +309,11 @@ READERS = {
 LAST_KEEP_DAYS = 400
 
 
+def named(o: dict) -> bool:
+    """Магазинът понякога пуска оферта без име (Kaufland, 08.12.2026). Такава не може да се покаже."""
+    return bool((o.get("t") or "").strip())
+
+
 def update_last(path: Path, offers: list[dict], today: str) -> None:
     """Архив „последна известна цена“: всеки продукт, който някога е бил в брошура, остава в базата.
 
@@ -327,13 +332,14 @@ def update_last(path: Path, offers: list[dict], today: str) -> None:
     if path.exists():
         try:
             for it in json.loads(path.read_text(encoding="utf-8")).get("items", []):
-                items[f"{it['c']}|{it['k']}"] = it
+                if it.get("t"):  # запис без име събаря приложението (и вече инсталираните версии)
+                    items[f"{it['c']}|{it['k']}"] = it
         except Exception as e:
             print(f"  last.json: не се чете ({e}); започвам наново", file=sys.stderr)
     before = len(items)
     # Офертата с най-късен край печели (следващата седмица е по-нова от текущата).
     for o in sorted(offers, key=lambda o: (o.get("to") or "", o.get("from") or "")):
-        if not o.get("k") or (o.get("p") is None and o.get("cp") is None):
+        if not o.get("k") or not named(o) or (o.get("p") is None and o.get("cp") is None):
             continue
         key = f"{o['c']}|{o['k']}"
         prev = items.get(key, {})
@@ -383,6 +389,10 @@ def main():
             print(f"  {cid}: ГРЕШКА {e}; ползвам предишните данни", file=sys.stderr)
             got = [o for o in prev.get("offers", []) if o["c"] == cid and (o.get("to") or "") >= today]
         got = [o for o in got if (o.get("to") or "9999") >= today]
+        nameless = sum(1 for o in got if not named(o))
+        if nameless:
+            print(f"  {cid}: пропуснати оферти без име: {nameless}", file=sys.stderr)
+            got = [o for o in got if named(o)]
         weeks = sorted({(o["from"], o["to"]) for o in got if o.get("from") and o.get("to")})
         chains[cid] = {"offers": len(got), "card": sum(1 for o in got if o["card"]), "weeks": weeks[:8]}
         print(f"  {cid:<9} оферти={len(got):5}  с карта={chains[cid]['card']:4}  седмици={sorted({w[0] for w in weeks})}")
