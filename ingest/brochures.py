@@ -419,7 +419,7 @@ def main():
     for cid, fn in READERS.items():
         if args.only and cid not in args.only:
             # Веригите, които не четем сега, остават с предишните си оферти.
-            got = [o for o in prev.get("offers", []) if o["c"] == cid and (o.get("to") or "") >= today]
+            got = [o for o in prev.get("offers", []) if o["c"] == cid and (o.get("to") or "") >= today and named(o)]
             if got:
                 chains[cid] = prev.get("chains", {}).get(cid, {"offers": len(got)})
                 offers += got
