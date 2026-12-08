@@ -241,10 +241,15 @@ def _match(it: dict, cands: list[tuple[dict, list[str], tuple | None, set[str]]]
 
 
 def ai_offers(cid: str) -> list[dict]:
-    f = AI_DIR / f"{cid}.json"
-    if not f.exists():
-        raise FileNotFoundError(f"{f.name} още не е прочетен")
-    doc = json.loads(f.read_text(encoding="utf-8"))
+    files = sorted(AI_DIR.glob(f"{cid}.json")) + sorted(AI_DIR.glob(f"{cid}-*.json"))
+    if not files:
+        raise FileNotFoundError(f"{cid}.json още не е прочетен")
+    docs = {}  # една и съща брошура може да е прочетена като „предстояща“ и после като седмична
+    for f in files:
+        doc = json.loads(f.read_text(encoding="utf-8"))
+        docs.setdefault(doc["id"], doc)
+    items = [{**it, "from": it.get("from") or d.get("from"), "to": it.get("to") or d.get("to")}
+             for d in docs.values() for it in d.get("items", [])]
     catalog = HERE_DATA / "catalog.json"
     cands = []
     if catalog.exists():
@@ -252,7 +257,7 @@ def ai_offers(cid: str) -> list[dict]:
             if p["c"] == cid:
                 cands.append((p, _words(p["n"]), _size(p["n"]), _nums(p["n"])))
     out, matched = [], 0
-    for it in doc.get("items", []):
+    for it in items:
         price = r2(it.get("price"))
         if price is None or not it.get("name"):
             continue
@@ -269,10 +274,27 @@ def ai_offers(cid: str) -> list[dict]:
             "d": None if card else (it.get("discount") or (round(100 * (1 - price / op)) if op else None)),
             "card": AI_CARDS.get(cid) if card else None, "cp": price if card else None,
             "cd": (it.get("discount") or (round(100 * (1 - price / op)) if op else None)) if card else None,
-            "from": it.get("from") or doc.get("from"), "to": it.get("to") or doc.get("to"),
+            "from": it["from"], "to": it["to"],
             "cat": "", "img": None, "note": it.get("note") or "", "ai": True,
         })
-    print(f"  {cid}: AI оферти {len(out)}, свързани с каталога {matched}")
+    print(f"  {cid}: AI оферти {len(out)}, свързани с каталога {matched}, от {len(docs)} брошури")
+    return _merge(out)
+
+
+def _merge(offers: list[dict]) -> list[dict]:
+    """Една оферта често е и в седмичната брошура, и в каталога: същата цена с припокриващ се срок е един ред."""
+    out: list[dict] = []
+    by: dict[tuple, list[dict]] = {}
+    for o in sorted(offers, key=lambda o: o["from"]):
+        same = by.setdefault((o["k"], o["t"], o["u"], o["p"], o["cp"], o["card"]), [])
+        hit = next((x for x in same if o["from"] <= x["to"] and (x["op"] == o["op"] or None in (x["op"], o["op"]))), None)
+        if hit:
+            hit["to"] = max(hit["to"], o["to"])
+            for f in ("op", "d", "cd"):
+                hit[f] = o[f] if hit[f] is None else hit[f]
+        else:
+            same.append(o)
+            out.append(o)
     return out
 
 
