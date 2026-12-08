@@ -53,6 +53,11 @@ def find(label):
     return (a + c) // 2, (b + d) // 2
 
 
+def saved():
+    s = adb("shell", "cat", STORE, check=False)
+    return json.loads(s) if s.startswith("{") else None
+
+
 adb("root")
 time.sleep(3)
 adb("wait-for-device")
@@ -63,6 +68,26 @@ adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "kos
 xy = wait("бутонът „Обнови“", lambda: find("Обнови"), 90)
 shot("1-apps")
 time.sleep(4)  # uiautomator спира услугите за достъпност, докато чете екрана
+adb("logcat", "-c")
+tap(xy)
+# Първо: по време на четене минаваме в друго приложение. Четецът трябва да спре и да не пипа нищо там.
+wait("първото прочетено място", lambda: log(r"място (.*): страници"), 120)
+adb("shell", "am", "start", "-W", "-a", "android.settings.SETTINGS")
+wait("спиране извън магазина", lambda: log(r"край: (места=.*)"), 40)
+time.sleep(10)
+front = re.findall(r"(?:mCurrentFocus|topResumedActivity)=?.*", adb("shell", "dumpsys", "activity", "activities"))
+print("отпред след спирането:", front[:1])
+if not front or "settings" not in front[0].lower():
+    shot("fail")
+    sys.exit("Четецът е пипал извън приложението на магазина")
+# Пак отначало: прекъснатото четене се затваря и се пуска ново.
+adb("shell", "am", "force-stop", "bg.koshnica.testshop")
+adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "koshnica://apps", APP)
+time.sleep(25)  # прекъснатото се затваря само и се обработва
+first = saved()
+print("от прекъснатото:", len(first["offers"]) if first else 0, "оферти")
+xy = wait("бутонът „Обнови“ пак", lambda: find("Обнови"), 60)
+time.sleep(4)
 adb("logcat", "-c")
 tap(xy)
 # Четецът тръгва сам и се ориентира: менюта, списъци, страници.
@@ -82,12 +107,12 @@ shot("4-done")
 tap(xy)
 
 
-def saved():
-    s = adb("shell", "cat", STORE, check=False)
-    return json.loads(s) if s.startswith("{") else None
+def newer():
+    s = saved()
+    return s if s and (not first or s["apps"] != first["apps"]) else None
 
 
-data = wait("обработката в Инфлаченко", saved, 180)
+data = wait("обработката в Инфлаченко", newer, 180)
 time.sleep(5)
 shot("5-result")
 got = {(o["t"], o["u"]): (o["cp"], o["op"]) for o in data["offers"]}

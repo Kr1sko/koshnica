@@ -147,10 +147,13 @@ class StoreReaderService : AccessibilityService() {
           readyTicks = if (look()?.sections?.isNotEmpty() == true) readyTicks + 1 else 0
           if (readyTicks >= 3) startReading()
         }
-      } else if (front != null && front != packageName) {
+      } else if (front != packageName) {
+        // Чуждите приложения за нас са празен прозорец; за миг е празен и нашият, докато сменя екрана.
         if (awaySince == 0L) awaySince = now
-        bar?.visibility = View.GONE
-        if (state == State.READING && !opening) finishReading()
+        if (front != null || now - awaySince > 4000) {
+          bar?.visibility = View.GONE
+          if (state == State.READING && !opening) finishReading()
+        }
         if (now - awaySince > 60_000) {
           closeSession(openApp = false)
           return
@@ -180,8 +183,8 @@ class StoreReaderService : AccessibilityService() {
       if (!ReaderSession.active) return finishReading()
       val fresh = capture()
       if (fresh == null) {
-        // Прозорецът се сменя или е друго приложение; watch решава дали да спре.
-        quiet++
+        // Прозорецът се сменя или отпред е друго приложение: там не пипаме нищо.
+        return inApp { main.post(this) }
       } else if (fresh > 0) {
         quiet = 0
       } else {
@@ -259,6 +262,16 @@ class StoreReaderService : AccessibilityService() {
     }, 400)
   }
 
+  /** Продължава само ако отпред е приложението на магазина; иначе спира. Без това „назад“ и плъзгането може да отидат другаде. */
+  private fun inApp(then: () -> Unit) = poll(5000, { look() != null }) { ok ->
+    if (ok) {
+      then()
+    } else {
+      Log.i(TAG, "приложението вече не е отпред")
+      finishReading()
+    }
+  }
+
   private fun later(ms: Long, then: () -> Unit) {
     val mine = round
     main.postDelayed({ if (state == State.READING && round == mine) then() }, ms)
@@ -269,7 +282,8 @@ class StoreReaderService : AccessibilityService() {
     stack.clear()
     placeLabel = ""
     val l = look()
-    val found = l?.sections.orEmpty()
+    if (l == null) return inApp { nextSection(backs) }
+    val found = l.sections
     val next = found.firstOrNull { it.key !in ReaderSession.visited }
     ReaderSession.sections.addAll(found.map { it.key })
     val hidden = ReaderSession.sections.any { it !in ReaderSession.visited }
@@ -300,6 +314,7 @@ class StoreReaderService : AccessibilityService() {
 
   /** „Назад“ към екрана с разделите. Ако от него излезем от приложението, го отваряме пак — започва от началото. */
   private fun goHome(backs: Int) {
+    if (look() == null) return inApp { goHome(backs) }
     opening = true
     performGlobalAction(GLOBAL_ACTION_BACK)
     later(1800) {
@@ -410,6 +425,7 @@ class StoreReaderService : AccessibilityService() {
   /** Обратно в менюто над прочетеното място или към следващия раздел. */
   private fun goUp() {
     placeLabel = ""
+    if (look() == null) return inApp { goUp() }
     val m = stack.lastOrNull() ?: return nextSection(0)
     performGlobalAction(GLOBAL_ACTION_BACK)
     poll(4000, { isAt(m) }) { ok -> if (ok) scanMenu(m) else restore(m) }
@@ -417,6 +433,7 @@ class StoreReaderService : AccessibilityService() {
 
   /** Менюто се е изгубило: още едно „назад“, после отначало през раздела. Прочетеното не се чете пак. */
   private fun restore(m: Menu) {
+    if (look() == null) return inApp { restore(m) }
     if (isAt(m)) return scanMenu(m)
     if (++lost > 8) {
       Log.i(TAG, "изгубих се в ${m.label}")
@@ -460,10 +477,10 @@ class StoreReaderService : AccessibilityService() {
 
   /** Страницата е прочетена докрай. Ако има следваща настрани (разлистване или раздели с плъзгане) — към нея. */
   private fun pageEnded() {
-    val l = look()
-    if (l?.priced == true) anyPrice = true
+    val l = look() ?: return inApp { pageEnded() }
+    if (l.priced) anyPrice = true
     if (flips == 0 && !moved) flat = true
-    if (l != null && (l.pager || flat || flips > 0)) flip(l.sig) else placeEnded()
+    if (l.pager || flat || flips > 0) flip(l.sig) else placeEnded()
   }
 
   private fun flip(was: Set<String>) {
@@ -472,7 +489,7 @@ class StoreReaderService : AccessibilityService() {
       later(900) {
         val l = look()
         when {
-          l == null -> placeEnded()
+          l == null -> inApp { flip(was) }
           l.sig != was -> {
             flips++
             flipQuiet = 0
