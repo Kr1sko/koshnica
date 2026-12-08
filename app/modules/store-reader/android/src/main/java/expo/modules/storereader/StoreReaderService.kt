@@ -185,7 +185,14 @@ class StoreReaderService : AccessibilityService() {
     walking = !ReaderSession.walked
     if (walking) return nextSection(0)
     // Потребителят сам е отворил категория, която не успяхме да отворим.
-    look()?.top?.let { top -> ReaderSession.missed.removeAll { ScreenLook.key(it) in top } }
+    val l = look()
+    l?.top?.let { top -> ReaderSession.missed.removeAll { ScreenLook.key(it) in top } }
+    if (l != null && ReaderSession.web > 0 && !l.priced && l.top.any { ScreenLook.brochure(it) }) {
+      note("отворена е брошура, която вече я има от сайта")
+      capture()
+      ReaderSession.images.add("отворената брошура")
+      return finishReading()
+    }
     startPlace()
   }
 
@@ -296,7 +303,7 @@ class StoreReaderService : AccessibilityService() {
     placeLabel = ""
     val l = look()
     if (l == null) return inApp { nextSection(backs) }
-    val found = l.sections
+    val found = l.sections.filter { !known(it) }
     val next = found.firstOrNull { it.key !in ReaderSession.visited }
     ReaderSession.sections.addAll(found.map { it.key })
     val hidden = ReaderSession.sections.any { it !in ReaderSession.visited }
@@ -324,6 +331,9 @@ class StoreReaderService : AccessibilityService() {
       }
     }
   }
+
+  /** Брошура, която вече я имаме от сайта на веригата. */
+  private fun known(t: ScreenLook.Tile) = ReaderSession.web > 0 && ScreenLook.brochure(t.label)
 
   /** „Назад“ към екрана с разделите. Ако от него излезем от приложението, го отваряме пак — започва от началото. */
   private fun goHome(backs: Int) {
@@ -376,7 +386,7 @@ class StoreReaderService : AccessibilityService() {
     m.keys.addAll(tiles.map { it.key })
     val next = tiles.firstOrNull {
       val p = "${m.path}/${it.key}"
-      p !in ReaderSession.visited && (m.retry || p !in ReaderSession.failed)
+      !known(it) && p !in ReaderSession.visited && (m.retry || p !in ReaderSession.failed)
     }
     if (next != null && ReaderSession.opens < MAX_OPENS) return open(m, next, byTouch = next.clickable == null || m.retry)
     val sig = tiles.map { "${it.key}@${it.box.top}" }
@@ -756,7 +766,12 @@ class StoreReaderService : AccessibilityService() {
     val b = bar ?: return
     when (s) {
       State.READY -> {
-        label?.text = if (!ReaderSession.walked) "Търся офертите… или ги отвори и натисни" else "Отвори офертите и натисни"
+        label?.text = when {
+          ReaderSession.web > 0 && ReaderSession.walked -> "Брошурите ги взимам от сайта. За ваучери: отвори ги и натисни"
+          ReaderSession.web > 0 -> "Търся оферти извън брошурите…"
+          !ReaderSession.walked -> "Търся офертите… или ги отвори и натисни"
+          else -> "Отвори офертите и натисни"
+        }
         go?.text = "▶ Чети"
         stop?.text = "✕"
       }
@@ -770,6 +785,8 @@ class StoreReaderService : AccessibilityService() {
         label?.text = when {
           ReaderSession.missed.isNotEmpty() && ReaderSession.walked ->
             "Не се отвори: ${ReaderSession.missed.joinToString().take(60)}. Отвори я и натисни"
+          n == 0 && ReaderSession.images.isNotEmpty() && ReaderSession.web > 0 ->
+            "Брошурите ги взимам от сайта, вече имаш ${ReaderSession.web} оферти. Тук няма нужда да се разлиства"
           n == 0 && ReaderSession.images.isNotEmpty() -> "Страниците са снимки, няма текст за четене"
           n == 0 -> "Прочетох ${ReaderSession.lines} надписа"
           ReaderSession.complete -> "Прочетох всичко: $n места"
@@ -779,7 +796,9 @@ class StoreReaderService : AccessibilityService() {
         stop?.text = "✓ Готово"
       }
     }
-    go?.visibility = if (s == State.READING) View.GONE else View.VISIBLE
+    // След брошура, която вече я има, няма „още“: нищо не е останало за четене.
+    val have = s == State.DONE && ReaderSession.web > 0 && ReaderSession.categories == 0 && ReaderSession.images.isNotEmpty()
+    go?.visibility = if (s == State.READING || have) View.GONE else View.VISIBLE
     b.postDelayed({ logButtons() }, 300)
   }
 

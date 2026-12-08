@@ -79,6 +79,7 @@ jobs:
           npx --yes tsx e2e/clean.test.ts
           npx --yes tsx e2e/deals.test.ts
           npx --yes tsx e2e/circle.test.ts
+          npx --yes tsx e2e/offers.test.ts
           bash e2e/testshop/build.sh
 
       # Копие за x86_64 само за пробата на емулатора (телефонът получава arm64).

@@ -16,6 +16,9 @@ object ReaderSession {
   var pkg: String? = null
     private set
   private var armedAt = 0L
+  /** Колко оферти от сайта на веригата вече ги има: тогава брошурите (снимки) не се разлистват. */
+  var web = 0
+    private set
   var screens = JSONArray()
     private set
   private val seen = HashSet<String>()
@@ -44,8 +47,9 @@ object ReaderSession {
   val lines: Int
     get() = seen.size
 
-  fun arm(p: String) {
+  fun arm(p: String, webOffers: Int) {
     pkg = p
+    web = webOffers
     armedAt = SystemClock.elapsedRealtime()
     clear()
   }

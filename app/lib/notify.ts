@@ -119,7 +119,7 @@ export async function remindApps(): Promise<void> {
   const others = await sharedInfo();
   for (const a of ALL_APPS) {
     const info = apps[a.pkg];
-    if (!info) continue;
+    if (!info?.offers) continue; // нищо не е прочетено оттам — няма какво да се обновява
     // Ако друг от кръга го е прочел по-скоро, няма нужда да четем и ние.
     const o = others[a.pkg];
     const due = o && o.at > info.at ? nextUpdate(o.at, o.offers) : nextUpdate(info.at, offers.filter((x) => x.pkg === a.pkg));

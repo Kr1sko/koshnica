@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 
@@ -8,13 +8,13 @@ import {
   forgetApp, importPending, loadStore, readerSupported, sampleText, sharedInfo, storeApps, type AppInfo, type ImportResult, type StoreApp,
 } from '@/lib/appsync';
 import { nextUpdate } from '@/lib/appdue';
-import { eur } from '@/lib/deals';
 import { remindApps } from '@/lib/notify';
 import type { Saved } from '@/lib/circle';
 import { shareSupported } from '@/lib/share';
 import { useApp } from '@/lib/store';
 import StoreReader from '@/modules/store-reader';
 
+const TEST_PKG = 'bg.koshnica.testshop';
 const when = (t: number) => new Date(t).toLocaleString('bg-BG', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 export default function AppsScreen() {
@@ -25,7 +25,7 @@ export default function AppsScreen() {
   const [offers, setOffers] = useState<Saved[]>([]);
   const [others, setOthers] = useState<Awaited<ReturnType<typeof sharedInfo>>>({});
   const [last, setLast] = useState<ImportResult[]>([]);
-  const [open, setOpen] = useState<string | null>(null);
+  const { web: fakeWeb } = useLocalSearchParams<{ web?: string }>(); // само за тестовия магазин от e2e
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
 
@@ -80,9 +80,9 @@ export default function AppsScreen() {
     );
   }
 
-  const start = (a: StoreApp) => {
+  const start = (a: StoreApp, web: number) => {
     setLast([]);
-    setError(StoreReader!.start(a.pkg) ? null : `${a.label} не се отвори.`);
+    setError(StoreReader!.start(a.pkg, web) ? null : `${a.label} не се отвори.`);
   };
   const share = async (a: StoreApp) => {
     const s = await sampleText(a.pkg);
@@ -127,24 +127,32 @@ export default function AppsScreen() {
         const res = last.find((r) => r.app.pkg === a.pkg);
         const today = new Date().toLocaleDateString('sv-SE');
         // Брошурата от сайта на веригата вече е в данните — не трябва да се чете от приложението.
-        const web = (data?.brochures.offers ?? []).filter((o) => o.c === a.chain && !('pkg' in o) && o.to >= today);
-        const due = i ? nextUpdate(i.at, offers.filter((o) => o.pkg === a.pkg)).at : null;
+        const current = (data?.brochures.offers ?? []).filter((o) => o.c === a.chain && o.to >= today);
+        const total = current.length;
+        const web = a.pkg === TEST_PKG && fakeWeb ? Number(fakeWeb) : current.filter((o) => !('pkg' in o)).length;
+        const due = i?.offers ? nextUpdate(i.at, offers.filter((o) => o.pkg === a.pkg)).at : null;
         const mine = offers.filter((o) => o.pkg === a.pkg && o.to >= today);
         const other = others[a.pkg];
         const theirs = (other?.offers ?? []).filter((o) => o.to >= today);
-        const shown = [...mine, ...theirs.filter((o) => !mine.some((m) => m.k === o.k))];
         return (
           <Card key={a.pkg}>
             <View style={styles.row}>
               <Text style={styles.title}>{a.label}</Text>
               <ChainBadge chain={a.chain} small />
             </View>
+            {web ? (
+              <Text style={[styles.text, { marginBottom: 4 }]}>
+                Брошурите идват сами от сайта на веригата: {web} оферти. Не е нужно да ги разлистваш в приложението.
+              </Text>
+            ) : null}
             <Text style={styles.muted}>
               {!a.installed
                 ? readerSupported ? 'Не е инсталирано на този телефон.' : 'Чете се от Android телефон в кръга.'
                 : i
-                  ? `Прочетено ${when(i.at)} · ${mine.length} действащи оферти`
-                  : 'Натисни „Обнови“ и остави телефона: сам намира офертите, минава категориите и разлиства. Може да отнеме десетина минути и повече.'}
+                  ? `От приложението: прочетено ${when(i.at)} · ${mine.length} действащи оферти`
+                  : web
+                    ? 'В самото приложение може да има още: ваучери, купони, лични оферти.'
+                    : 'Натисни „Обнови“ и остави телефона: сам намира офертите, минава категориите и разлиства. Може да отнеме десетина минути и повече.'}
             </Text>
             {theirs.length ? (
               <Text style={styles.text}>
@@ -165,69 +173,55 @@ export default function AppsScreen() {
                   : `Следващо обновяване: ${due.toLocaleDateString('bg-BG', { day: '2-digit', month: '2-digit' })}${settings.notify !== false ? ' (ще ти напомня)' : ''}`}
               </Text>
             ) : null}
-            {web.length ? (
-              <Text style={[styles.muted, { marginTop: 4 }]}>
-                От сайта на веригата вече има {web.length} оферти.
-                {a.installed ? ' „Обнови“ добавя каквото има само в приложението.' : ''}
-              </Text>
-            ) : null}
             {res ? (
               <Text style={[styles.text, styles.gap]}>
                 {res.offers
                   ? `Готово: ${res.offers} оферти${res.cats ? ` от ${res.cats} места` : ''}.`
-                  : res.lines
-                    ? 'Прочетох екрана, но не разпознах оферти. Изпрати проба, за да се настрои.'
-                    : 'На екрана нямаше текст за четене.'}
+                  : res.images.length && web
+                    ? 'Брошурите ги взимам от сайта. Натисни „Виж всички оферти“ и потърси продукт от брошурата, за да провериш.'
+                    : res.lines
+                      ? 'Прочетох екрана, но не разпознах оферти. Изпрати проба, за да се настрои.'
+                      : 'На екрана нямаше текст за четене.'}
               </Text>
             ) : null}
-            {res?.images.length ? (
+            {res?.images.length && !web ? (
               <Text style={[styles.text, styles.gap]}>
                 Страниците са снимки и от тях не може да се прочете текст: {res.images.join(', ')}.
-                {web.length ? ` Брошурите на ${a.label} ги взимам от сайта на веригата, вече са в „Промоции“.` : ''}
               </Text>
             ) : null}
             {res && res.cats > 0 && !res.complete ? (
               <Text style={[styles.text, { color: C.danger }]}>
                 {res.missed.length
                   ? `Не се отвори и от втория път: ${res.missed.join(', ')}. Другото е прочетено. Натисни „Изпрати проба“, за да се оправи.`
-                  : 'Не стигна докрай. Натисни „Обнови“ пак.'}
+                  : 'Не стигна докрай. Пусни го пак.'}
               </Text>
+            ) : null}
+            {total ? (
+              <View style={styles.gap}>
+                <Button
+                  title={`Виж всички оферти (${total})`} icon={ICONS.search} kind={web ? 'primary' : 'secondary'}
+                  onPress={() => router.push({ pathname: '/offers', params: { chain: a.chain } })}
+                />
+              </View>
             ) : null}
             {a.installed ? (
               <View style={styles.gap}>
-                <Button title="Обнови" icon={ICONS.refresh} onPress={() => start(a)} disabled={!enabled} />
+                <Button
+                  title={web ? 'Прочети и приложението' : 'Обнови'} icon={ICONS.refresh} kind={web ? 'secondary' : 'primary'}
+                  onPress={() => start(a, web)} disabled={!enabled}
+                />
               </View>
             ) : null}
-            {i || theirs.length ? (
+            {i ? (
               <View style={[styles.row, styles.gap]}>
-                <Pressable onPress={() => setOpen(open === a.pkg ? null : a.pkg)}>
-                  <Text style={styles.link}>{open === a.pkg ? 'Скрий офертите' : 'Виж офертите'}</Text>
+                <Pressable onPress={() => share(a)}>
+                  <Text style={styles.link}>Изпрати проба</Text>
                 </Pressable>
-                {i ? (
-                  <>
-                    <Pressable onPress={() => share(a)}>
-                      <Text style={styles.link}>Изпрати проба</Text>
-                    </Pressable>
-                    <Pressable onPress={() => forgetApp(a.pkg).then(refresh).then(reload)}>
-                      <Text style={[styles.link, { color: C.danger }]}>Изтрий</Text>
-                    </Pressable>
-                  </>
-                ) : null}
+                <Pressable onPress={() => forgetApp(a.pkg).then(refresh).then(reload)}>
+                  <Text style={[styles.link, { color: C.danger }]}>Изтрий</Text>
+                </Pressable>
               </View>
             ) : null}
-            {open === a.pkg
-              ? shown.slice(0, 300).map((o) => (
-                  <View key={o.k} style={styles.offer}>
-                    <Text style={[styles.text, { flex: 1 }]}>
-                      {o.t} {o.u}
-                    </Text>
-                    <Text style={styles.price}>
-                      {o.cp != null ? eur(o.cp) : `−${o.cd}%`}
-                      {o.op != null ? <Text style={styles.old}> {eur(o.op)}</Text> : null}
-                    </Text>
-                  </View>
-                ))
-              : null}
           </Card>
         );
       })}
@@ -243,10 +237,4 @@ const styles = StyleSheet.create({
   gap: { marginTop: 10 },
   link: { color: C.accent, fontWeight: '700' },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  offer: {
-    flexDirection: 'row', gap: 10, paddingVertical: 8, marginTop: 4,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line,
-  },
-  price: { fontWeight: '800', color: C.promo },
-  old: { fontWeight: '400', color: C.muted, textDecorationLine: 'line-through' },
 });

@@ -6,7 +6,8 @@ export type StoreReader = {
   installed(): string[];
   openAccessibilitySettings(): void;
   openAppInfo(): void;
-  start(pkg: string): boolean;
+  /** web: колко оферти от сайта на веригата вече имаме; тогава брошурите не се разлистват. */
+  start(pkg: string, web: number): boolean;
   pending(): string[];
   read(pkg: string): Promise<string | null>;
   clear(pkg: string): boolean;

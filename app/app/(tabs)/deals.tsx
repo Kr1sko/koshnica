@@ -168,11 +168,35 @@ export default function DealsScreen() {
           </Text>
         </>
       )}
+      <AllOffers />
     </ScrollView>
   );
 }
 
+/** Всичко прочетено, не само за кошницата: по магазини, с търсене. */
+function AllOffers() {
+  const { data } = useApp();
+  const today = new Date().toLocaleDateString('sv-SE');
+  const count = new Map<string, number>();
+  for (const o of data?.brochures.offers ?? []) if (o.to >= today) count.set(o.c, (count.get(o.c) ?? 0) + 1);
+  if (!count.size) return null;
+  return (
+    <Card>
+      <Text style={styles.allTitle}>Всички оферти по магазин</Text>
+      {[...count.entries()].sort((a, b) => b[1] - a[1]).map(([chain, n]) => (
+        <Pressable key={chain} style={styles.allRow} onPress={() => router.push({ pathname: '/offers', params: { chain } })}>
+          <ChainBadge chain={chain} small />
+          <Text style={styles.allText}>{n} оферти ›</Text>
+        </Pressable>
+      ))}
+    </Card>
+  );
+}
+
 const styles = StyleSheet.create({
+  allTitle: { fontSize: 16, fontWeight: '800', color: C.text, marginBottom: 4 },
+  allRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10 },
+  allText: { color: C.accent, fontWeight: '700' },
   screen: { flex: 1, backgroundColor: C.bg },
   header: { paddingHorizontal: 16, paddingBottom: 10, gap: 2 },
   headerText: { color: C.muted, fontSize: 13 },

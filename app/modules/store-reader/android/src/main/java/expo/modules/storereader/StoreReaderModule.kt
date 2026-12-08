@@ -38,12 +38,12 @@ class StoreReaderModule : Module() {
     }
 
     /** Отваря приложението на магазина и показва лентата „Чети“. */
-    Function("start") { pkg: String ->
+    Function("start") { pkg: String, web: Int ->
       val launch = if (pkg in StoreReaderService.ALLOWED) context.packageManager.getLaunchIntentForPackage(pkg) else null
       if (launch == null) {
         false
       } else {
-        ReaderSession.arm(pkg)
+        ReaderSession.arm(pkg, web)
         StoreReaderService.instance?.sessionStarted()
         open(launch)
         true

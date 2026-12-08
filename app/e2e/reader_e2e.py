@@ -138,4 +138,28 @@ prefs = adb("shell", "grep", "-rl", "apps-reminder-0-bg.koshnica.testshop", f"/d
 print("насрочено напомняне:", prefs.strip() or "НЯМА")
 if not prefs.strip():
     sys.exit("Напомнянето „Обнови“ не е насрочено")
+
+# Магазин, чиито брошури идват от сайта (като BILLA): четецът ги прескача, а на отворена брошура казва, че я има.
+SHOP = "bg.koshnica.testshop"
+adb("shell", "am", "force-stop", SHOP)
+adb("shell", "monkey", "-p", SHOP, "-c", "android.intent.category.LAUNCHER", "1")
+tab = wait("менюто на тестовия магазин", lambda: find("Брошура"), 40)
+adb("shell", "am", "force-stop", SHOP)
+adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", "koshnica://apps?web=100", APP)
+xy = wait("бутонът „Прочети и приложението“", lambda: find("Прочети и приложението"), 60)
+shot("6-web")
+time.sleep(4)
+adb("logcat", "-c")
+tap(xy)
+end = wait("край без брошурите", lambda: log(r"край: (места=.*)"), 300)
+print("без брошурите:", end)
+if "места=2 " not in end or log(r"(отворена|отворен каталог)"):
+    sys.exit("Четецът е разлиствал брошури, които ги има от сайта")
+xy = wait("бутонът „Още“", lambda: log(r"бутон DONE go (\d+) (\d+)"), 20)
+tap(tab)
+time.sleep(2)
+tap(xy)
+wait("съобщението за брошура от сайта", lambda: log(r"(отворена е брошура, която вече я има)"), 20)
+time.sleep(1)
+shot("7-known")
 print("ЧЕТЕЦЪТ РАБОТИ")
