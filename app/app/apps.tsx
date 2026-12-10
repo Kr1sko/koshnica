@@ -25,6 +25,7 @@ export default function AppsScreen() {
   const [offers, setOffers] = useState<Saved[]>([]);
   const [others, setOthers] = useState<Awaited<ReturnType<typeof sharedInfo>>>({});
   const [last, setLast] = useState<ImportResult[]>([]);
+  const [placesOf, setPlacesOf] = useState<string | null>(null);
   const { web: fakeWeb } = useLocalSearchParams<{ web?: string }>(); // само за тестовия магазин от e2e
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
@@ -184,6 +185,19 @@ export default function AppsScreen() {
                       : 'На екрана нямаше текст за четене.'}
               </Text>
             ) : null}
+            {res && res.places.length > 1 ? (
+              <Pressable onPress={() => setPlacesOf(placesOf === a.pkg ? null : a.pkg)} style={{ marginTop: 6 }}>
+                <Text style={styles.link}>{placesOf === a.pkg ? 'Скрий прочетените места' : `Къде влезе: ${res.places.length} места ›`}</Text>
+              </Pressable>
+            ) : null}
+            {placesOf === a.pkg && res
+              ? res.places.map((p, n) => (
+                  <Text key={n} style={[styles.muted, { marginTop: 2 }]}>
+                    {p.t || 'отворения екран'}
+                    {p.lines ? '' : ' — празно'}
+                  </Text>
+                ))
+              : null}
             {res?.images.length && !web ? (
               <Text style={[styles.text, styles.gap]}>
                 Страниците са снимки и от тях не може да се прочете текст: {res.images.join(', ')}.

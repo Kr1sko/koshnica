@@ -90,7 +90,11 @@ export function toOffers(app: StoreApp, read: ReadOffer[], at: number, index: In
   return [...out.values()];
 }
 
-export type ImportResult = { app: StoreApp; lines: number; offers: number; cats: number; missed: string[]; images: string[]; complete: boolean };
+export type ImportResult = {
+  app: StoreApp; lines: number; offers: number; cats: number; missed: string[]; images: string[]; complete: boolean;
+  /** Прочетените места („Месни продукти › Пилешко“) и колко надписа има във всяко. */
+  places: { t: string; lines: number }[];
+};
 
 /** Обработва прочетеното (ако има) и го запазва. Връща какво е намерено за всяко приложение. */
 export async function importPending(index: IndexedItem[]): Promise<ImportResult[]> {
@@ -124,7 +128,10 @@ export async function importPending(index: IndexedItem[]): Promise<ImportResult[
       apps: { ...store.apps, [pkg]: { at: r.at, read: fresh.length, offers: fresh.length, lines: r.lines } },
       offers: [...byKey.values()],
     });
-    res.push({ app, lines: r.lines, offers: fresh.length, cats: r.cats?.length ?? 0, missed: r.missed ?? [], images: r.images ?? [], complete });
+    res.push({
+      app, lines: r.lines, offers: fresh.length, cats: r.cats?.length ?? 0, missed: r.missed ?? [], images: r.images ?? [], complete,
+      places: (r.cats ?? []).map((c) => ({ t: c.t, lines: c.lines })),
+    });
   }
   return res;
 }

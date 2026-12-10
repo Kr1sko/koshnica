@@ -44,8 +44,9 @@ class StoreReaderService : AccessibilityService() {
     private const val MAX_STEPS = 600
     private const val QUIET_STEPS = 6 // толкова превъртания без нищо ново = край на списъка
     private const val MAX_NODES = 4000
-    private const val MAX_DEPTH = 3 // раздел → брошура → категория → подкатегория
-    private const val MAX_OPENS = 150
+    private const val MAX_DEPTH = 6 // раздел → категория → подкатегория → таб → „Виж всички“…
+    private const val MAX_OPENS = 400
+    private const val MAX_DRAINS = 80 // ленти настрани в едно място
     private const val MAX_PAGES = 150
 
     var instance: StoreReaderService? = null
@@ -86,9 +87,19 @@ class StoreReaderService : AccessibilityService() {
   private var pricedPages = 0
   private var unpriced = 0 // поред
   private var fromSite = false // последно отворената е брошура, която идва от сайта
+  private val drained = HashSet<String>() // прочетените ленти настрани
+  private var drains = 0
+  private var mores = 0 // натиснати „Зареди още“
+  private var moreAt = -1 // колко надписа имаше при последното „Зареди още“
 
-  /** Отворено меню с плочки, в което ще се връщаме. */
-  private class Menu(val path: String, val label: String) {
+  /**
+   * Как се стига до подкатегориите: плочки (нов екран, обратно с „назад“), табове над списъка (само сменят
+   * списъка) или „Виж всички“ до заглавие на ред (нов екран).
+   */
+  private enum class Kind(val word: String) { TILES("меню"), TABS("табове"), LINKS("редове") }
+
+  /** Отворено меню, в което ще се връщаме. */
+  private class Menu(val path: String, val label: String, val kind: Kind = Kind.TILES) {
     val keys = HashSet<String>()
     var sig: List<String> = emptyList()
     var quiet = 0
@@ -226,7 +237,41 @@ class StoreReaderService : AccessibilityService() {
       wentBack = jumped
       if (fresh != null) before = HashMap(tops)
       if (jumped) note("прескочено, връщам назад")
+      val self = this
+      val l = if (fresh != null) look() else null
+      // Ленти с продукти настрани: всяка се плъзга докрай, преди да продължим надолу.
+      val row = if (drains < MAX_DRAINS) l?.carousels?.firstOrNull { it.id !in drained } else null
+      if (row != null) {
+        drained.add(row.id)
+        drains++
+        return drain(row, 0, 0, 0) { found ->
+          if (found > 0) quiet = 0
+          look()?.carousels?.forEach { if (it.node == row.node) drained.add(it.id) }
+          main.post(self)
+        }
+      }
+      // Краят на списъка: „Зареди още“, докато носи нещо ново.
+      val more = l?.more
+      if (quiet >= QUIET_STEPS && more != null && mores < 40 && ReaderSession.linesInList != moreAt) {
+        mores++
+        moreAt = ReaderSession.linesInList
+        quiet = 0
+        note("още: ${more.label}")
+        press(more, byTouch = more.clickable == null)
+        return later(1800) { main.post(self) }
+      }
       if (quiet >= QUIET_STEPS || steps >= MAX_STEPS) pageEnded() else swipe(back = jumped) { next(it) }
+    }
+  }
+
+  /** Плъзга лентата настрани, докато спрат да излизат нови надписи. */
+  private fun drain(row: ScreenLook.Carousel, n: Int, still: Int, found: Int, then: (Int) -> Unit) {
+    if (n >= 40 || still >= 2) return then(found)
+    row.node.refresh()
+    if (!row.node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return then(found)
+    later(600) {
+      val f = capture()
+      if (f == null) inApp { then(found) } else drain(row, n + 1, if (f > 0) 0 else still + 1, found + f, then)
     }
   }
 
@@ -364,28 +409,50 @@ class StoreReaderService : AccessibilityService() {
     placeLabel = name
     val readOnly = section?.let { ScreenLook.readOnly(it.label) } == true
     poll(8000, { look()?.let { it.priced || (it.tiles?.size ?: 0) > 0 } == true }) {
-      val tiles = look()?.tiles
-      if (tiles.isNullOrEmpty() || readOnly || stack.size >= MAX_DEPTH) {
-        startPlace()
-      } else {
-        val m = Menu(path, name)
-        stack.add(m)
-        capture()
-        note("меню $name: ${tiles.map { it.label }}")
-        scanMenu(m)
-      }
+      // Две-три плочки може да са бутони, докато се заредят продуктите: поглеждаме пак след малко.
+      if ((look()?.tiles?.size ?: 0) in 1..3) later(2000) { decide(path, name, readOnly) } else decide(path, name, readOnly)
     }
+  }
+
+  /** Подкатегории ли има (плочки, табове, „Виж всички“) или направо продукти. */
+  private fun decide(path: String, name: String, readOnly: Boolean) {
+    val l = look() ?: return inApp { decide(path, name, readOnly) }
+    val deep = !readOnly && stack.size < MAX_DEPTH
+    val tabs = l.tabs.orEmpty()
+    // Същите табове като на менюто, от което сме дошли: това е съдържанието на таба, не нови подкатегории.
+    // (В празен таб без цени табовете изглеждат като плочки.)
+    val parents = stack.filter { it.kind == Kind.TABS }
+    fun same(t: List<ScreenLook.Tile>) = parents.any { m -> t.count { it.key in m.keys } * 2 >= t.size }
+    val kind = when {
+      deep && !l.tiles.isNullOrEmpty() && !same(l.tiles) -> Kind.TILES
+      deep && tabs.size >= 2 && !same(tabs) -> Kind.TABS
+      deep && l.links.isNotEmpty() -> Kind.LINKS
+      else -> null
+    }
+    if (kind == null) return startPlace()
+    val m = Menu(path, name, kind)
+    stack.add(m)
+    capture()
+    note("${kind.word} $name: ${items(l, m)?.map { it.label }}")
+    scanMenu(m)
+  }
+
+  private fun items(l: ScreenLook.Look?, m: Menu) = when (m.kind) {
+    Kind.TILES -> l?.tiles
+    Kind.TABS -> l?.tabs ?: l?.tiles // в празен таб няма цени и табовете се виждат като плочки
+    Kind.LINKS -> l?.links
   }
 
   /** Отворено ли е пак същото меню (може да е превъртяно). */
   private fun isAt(m: Menu): Boolean {
-    val t = look()?.tiles ?: return false
+    val t = items(look(), m) ?: return false
     return t.isNotEmpty() && t.count { it.key in m.keys } * 2 >= t.size
   }
 
   /** Отваря първата непрочетена плочка; ако всички на екрана са прочетени, превърта менюто. */
   private fun scanMenu(m: Menu) {
-    val tiles = look()?.tiles ?: return restore(m)
+    val l = look()
+    val tiles = items(l, m) ?: return restore(m)
     m.keys.addAll(tiles.map { it.key })
     val next = tiles.firstOrNull {
       val p = "${m.path}/${it.key}"
@@ -411,7 +478,20 @@ class StoreReaderService : AccessibilityService() {
       note("край на менюто ${m.label}: ${m.keys.size} плочки")
       ReaderSession.visited.add(m.path)
       stack.remove(m)
+      if (m.kind == Kind.LINKS) {
+        // Редовете без „Виж всички“ ги има само тук: четем и самия екран, с лентите настрани.
+        place = m.path
+        placeLabel = m.label
+        return toTop { startPlace() }
+      }
       return goUp()
+    }
+    if (m.kind == Kind.TABS) {
+      // Следващите табове са вдясно: плъзгаме лентата с табовете.
+      val row = l?.tabScroll
+      if (row != null && row.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return later(700) { scanMenu(m) }
+      val y = tiles.firstOrNull()?.box?.exactCenterY() ?: return later(300) { scanMenu(m) }
+      return swipeRow(y) { later(700) { scanMenu(m) } }
     }
     swipe(back = m.retry) { later(600) { scanMenu(m) } }
   }
@@ -428,12 +508,13 @@ class StoreReaderService : AccessibilityService() {
     opening = true
     press(tile, byTouch, old?.navTop)
     var away = 0
-    poll(if (m.retry) 12_000 else 6000, {
+    poll(if (m.retry) 12_000 else if (m.kind == Kind.TABS) 3000 else 6000, {
       // Чужд прозорец за нас е празен (четецът вижда само магазините); няколко секунди така = излезли сме от приложението.
       val l = look()
       if (l == null) away++ else away = 0
       // Същите плочки със сменен надпис (въртяща се реклама) още не са нов екран.
-      away >= 8 || (l != null && l.sig != was && !isAt(m))
+      // Табовете остават на екрана: там стига да се смени списъкът.
+      away >= 8 || (l != null && l.sig != was && (m.kind == Kind.TABS || !isAt(m)))
     }) { ok ->
       // Старото меню може да стои под новия екран: тогава гледаме дали са се сменили поне три надписа.
       // Или заглавието горе вече е името на плочката (празна категория няма други надписи).
@@ -454,7 +535,8 @@ class StoreReaderService : AccessibilityService() {
         opening = false
         val again = if (changed || byTouch) null else look()?.tiles?.firstOrNull { it.key == tile.key }
         when {
-          changed -> explore(path, tile.label)
+          // Вече избраният таб не сменя нищо, но и него го четем.
+          changed || m.kind == Kind.TABS -> explore(path, tile.label)
           // Не реагира на натискането: още един опит с докосване, на новото място на плочката.
           again != null -> open(m, again, byTouch = true)
           else -> {
@@ -478,8 +560,41 @@ class StoreReaderService : AccessibilityService() {
     placeLabel = ""
     if (look() == null) return inApp { goUp() }
     val m = stack.lastOrNull() ?: return nextSection(0)
+    // Табовете са на същия екран: не „назад“, а нагоре до тях.
+    if (m.kind == Kind.TABS) {
+      if (isAt(m)) return scanMenu(m)
+      // Нагоре до табовете; ако ги няма, табът е отворил нов екран — тогава „назад“.
+      return toTop {
+        if (isAt(m)) {
+          scanMenu(m)
+        } else {
+          performGlobalAction(GLOBAL_ACTION_BACK)
+          poll(4000, { isAt(m) }) { ok -> if (ok) scanMenu(m) else restore(m) }
+        }
+      }
+    }
     performGlobalAction(GLOBAL_ACTION_BACK)
     poll(4000, { isAt(m) }) { ok -> if (ok) scanMenu(m) else restore(m) }
+  }
+
+  /** Превърта екрана до горе: докато спре да се мени. */
+  private fun toTop(n: Int = 0, then: () -> Unit) {
+    val l = look() ?: return inApp { toTop(n, then) }
+    if (n >= 40) return then()
+    val sig = l.sig
+    val check = { later(500) { if (look()?.sig == sig) then() else toTop(n + 1, then) } }
+    if (l.list?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) == true) check() else swipe(back = true) { check() }
+  }
+
+  /** Плъзга настрани реда на височина y (лентата с табове). */
+  private fun swipeRow(y: Float, then: () -> Unit) {
+    val w = resources.displayMetrics.widthPixels
+    val p = Path().apply { moveTo(w * 0.8f, y); lineTo(w * 0.3f, y) }
+    val done = object : GestureResultCallback() {
+      override fun onCompleted(g: GestureDescription?) = then()
+      override fun onCancelled(g: GestureDescription?) = then()
+    }
+    if (!dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, 400)).build(), done, main)) then()
   }
 
   /** Менюто се е изгубило: още едно „назад“, после отначало през раздела. Прочетеното не се чете пак. */
@@ -514,6 +629,10 @@ class StoreReaderService : AccessibilityService() {
     pages = 0
     pricedPages = 0
     unpriced = 0
+    drained.clear()
+    drains = 0
+    mores = 0
+    moreAt = -1
     ReaderSession.newList()
     startPage()
   }
@@ -608,10 +727,13 @@ class StoreReaderService : AccessibilityService() {
     }
     note("място $name: страници=${flips + 1} надписи=${ReaderSession.linesInList} цени=$anyPrice с цени=$pricedPages от $pages снимка=${l?.picture} плъзга се=${l?.pager}")
     if (!walking) return finishReading()
-    ReaderSession.addCategory(placeLabel, steps)
+    ReaderSession.addCategory(fullName(), steps)
     ReaderSession.visited.add(place)
     goUp()
   }
+
+  /** „Месни продукти › Пилешко“: за списъка с прочетените места. Първото меню е разделът. */
+  private fun fullName() = (stack.drop(1).map { it.label } + placeLabel).filter { it.isNotEmpty() }.distinct().joinToString(" › ")
 
   private fun press(tile: ScreenLook.Tile, byTouch: Boolean, navTop: Int? = null) {
     if (!byTouch && tile.clickable?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return
